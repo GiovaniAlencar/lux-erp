@@ -47,6 +47,13 @@ return [
     // WhatsApp (Evolution API v2) — envia os comprovantes de venda para um grupo.
     // Tudo vazio = desligado. O número da instância precisa estar dentro do grupo.
     // Para achar o ID do grupo: php artisan lux:whatsapp-grupos "LUX COMPROVANTES"
+    // API do catálogo (a mesma do site): fotos dos produtos na tela de conferência.
+    // LUX_CATALOGO_API_URL=https://api.luxatacado.com.br  e  LUX_CATALOGO_API_KEY = a LUX_API_KEY do site
+    'catalogo_api' => [
+        'url' => rtrim((string) env('LUX_CATALOGO_API_URL', ''), '/'),
+        'key' => env('LUX_CATALOGO_API_KEY', ''),
+    ],
+
     'evolution' => [
         'url' => rtrim((string) env('EVOLUTION_URL', ''), '/'),
         'key' => env('EVOLUTION_KEY', ''),

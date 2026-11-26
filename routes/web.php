@@ -949,6 +949,15 @@ Route::middleware([
         Route::get('/{id}', 'RotaEntregaController@show')->name('show');
     });
 
+    // Conferência no tablet (entre a separação e a embalagem; sem preço)
+    Route::group(['prefix' => 'conferencia', 'as' => 'conferencia.'], function () {
+        Route::get('/', 'ConferenciaController@index')->name('index');
+        Route::get('/{id}', 'ConferenciaController@show')->whereNumber('id')->name('show');
+        Route::get('/{id}/estado', 'ConferenciaController@estado')->whereNumber('id')->name('estado');
+        Route::post('/{id}/conferir', 'ConferenciaController@conferir')->whereNumber('id')->name('conferir');
+        Route::post('/{id}/divergencia', 'ConferenciaController@divergencia')->whereNumber('id')->name('divergencia');
+    });
+
     Route::group(['prefix' => 'vendas'], function () {
         Route::get('/clone/{id}', 'VendaController@clone')->name('vendas.clone');
         Route::get('/details/{id}', 'VendaController@details')->name('vendas.details');
