@@ -83,12 +83,22 @@
                 </div>
                 {!!Form::close()!!}
                 <hr />
+                {{-- perda (quebrado/faltando): quita sem saída de dinheiro no extrato --}}
+                <form method="post" action="{{ route('conta-pagar.baixar-perda') }}" id="form-perda" class="d-flex flex-wrap align-items-center gap-2 mb-2"
+                      onsubmit="return confirm('Baixar as contas selecionadas como PERDA? Elas ficam quitadas sem nenhuma saída no extrato.');">
+                    @csrf
+                    <button type="submit" class="btn btn-outline-danger btn-sm" id="btn-perda" disabled>
+                        <i class="bx bx-minus-circle"></i> Baixar como perda (<span id="qtd-perda">0</span>)
+                    </button>
+                    <span class="small text-muted">Para perfume quebrado/faltando: some de "A pagar" sem lançar saída no extrato. A despesa continua no fechamento do mês.</span>
+                </form>
                 <div class="card">
                     <div class="card-body">
                         <div class="table-responsive">
                             <table class="table mb-0 table-striped">
                                 <thead class="">
                                     <tr>
+                                        <th style="width:30px"><input type="checkbox" class="form-check-input" id="perda-todos" title="Selecionar todas em aberto"></th>
                                         <th width="">Descrição</th>
                                         <th width="">Categoria</th>
                                         @if(empresaComFilial())
@@ -106,6 +116,11 @@
                                 <tbody>
                                     @forelse($data as $item)
                                     <tr>
+                                        <td>
+                                            @if(!$item->status && (float) $item->valor_pago <= 0)
+                                            <input type="checkbox" class="form-check-input chk-perda" name="ids[]" value="{{ $item->id }}" form="form-perda">
+                                            @endif
+                                        </td>
                                         <td style="min-width:220px;white-space:normal">
                                             <div class="fw-semibold">{{ $item->referencia ?: '—' }}</div>
                                             @if($item->fornecedor)<div class="small text-muted">{{ $item->fornecedor->razao_social }}</div>@endif
@@ -123,7 +138,9 @@
                                         <td>{{ __data_pt($item->data_vencimento, false) }}</td>
                                         <td>{{ $item->status ? __data_pt($item->data_pagamento, false) : '--' }}</td>
                                         <td>
-                                            @if($item->status)
+                                            @if($item->status && $item->tipo_pagamento === \App\Http\Controllers\ContaPagarController::PERDA)
+                                            <span class="badge bg-secondary">Perda (sem caixa)</span>
+                                            @elseif($item->status)
                                             <span class="badge bg-success">Pago</span>
                                             @elseif((float) $item->valor_pago > 0)
                                             <span class="badge bg-info">Parcial</span>
@@ -137,7 +154,11 @@
                                         <td>
                                             <form action="{{ route('conta-pagar.destroy', $item->id) }}" method="post" id="form-{{$item->id}}">
                                                 @method('delete')
-                                                @if($item->status)
+                                                @if($item->status && $item->tipo_pagamento === \App\Http\Controllers\ContaPagarController::PERDA)
+                                                <button type="submit" form="form-desfazer-{{ $item->id }}" title="Desfazer a baixa como perda" class="btn btn-light btn-sm">
+                                                    <i class="bx bx-undo"></i>
+                                                </button>
+                                                @elseif($item->status)
                                                 <a title="Ver pagamentos" href="{{ route('conta-pagar.pay', $item) }}" class="btn btn-light btn-sm">
                                                     <i class="bx bx-receipt"></i>
                                                 </a>
@@ -155,11 +176,15 @@
                                                 </button>
                                                 @endif
                                             </form>
+                                            @if($item->status && $item->tipo_pagamento === \App\Http\Controllers\ContaPagarController::PERDA)
+                                            <form action="{{ route('conta-pagar.desfazer-perda', $item->id) }}" method="post" id="form-desfazer-{{ $item->id }}" class="d-none"
+                                                  onsubmit="return confirm('Desfazer a baixa como perda? A conta volta para em aberto.');">@csrf</form>
+                                            @endif
                                         </td>
                                     </tr>
                                     @empty
                                     <tr>
-                                        <td colspan="10" class="text-center">Nada encontrado</td>
+                                        <td colspan="11" class="text-center">Nada encontrado</td>
                                     </tr>
                                     @endforelse
                                 </tbody>
@@ -179,6 +204,21 @@
         @include('conta_pagar._nova')
     </div></div>
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var chks = Array.prototype.slice.call(document.querySelectorAll('.chk-perda'));
+    var todos = document.getElementById('perda-todos');
+    var btn = document.getElementById('btn-perda');
+    var qtd = document.getElementById('qtd-perda');
+    function contar() {
+        var n = chks.filter(function (c) { return c.checked; }).length;
+        qtd.textContent = n;
+        btn.disabled = n === 0;
+    }
+    chks.forEach(function (c) { c.addEventListener('change', contar); });
+    if (todos) todos.addEventListener('change', function () { chks.forEach(function (c) { c.checked = todos.checked; }); contar(); });
+});
+</script>
 @if($errors->any() || old('referencia'))
 <script>
 document.addEventListener('DOMContentLoaded', function () {

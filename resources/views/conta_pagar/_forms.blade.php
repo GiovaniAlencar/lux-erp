@@ -5,11 +5,12 @@
     </div>
 
     <div class="col-md-4">
-        <label for="inp-fornecedor_id" class="required">Fornecedor</label>
+        <label for="inp-fornecedor_id">Fornecedor</label>
         <div class="input-group">
-            <select required class="form-control select2 fornecedor_id @if($errors->has('fornecedor_id')) is-invalid @endif" name="fornecedor_id" id="inp-fornecedor_id">
-                @isset($item)
-                <option value="{{ $item->fornecedor_id }}">{{ $item->fornecedor->razao_social }}</option>
+            <select class="form-control select2 fornecedor_id @if($errors->has('fornecedor_id')) is-invalid @endif" name="fornecedor_id" id="inp-fornecedor_id">
+                <option value="">Sem fornecedor</option>
+                @if(isset($item) && $item->fornecedor)
+                <option value="{{ $item->fornecedor_id }}" selected>{{ $item->fornecedor->razao_social }}</option>
                 @endif
             </select>
             <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal-fornecedor">

@@ -1011,6 +1011,20 @@ class VendaController extends Controller
                 (new \App\Services\EstoqueFiscal())->estornarVenda($item->id, $item->itens);
                 $this->revertStock($item->itens);
                 $this->registrarMovimentacoesExclusaoVenda($item);
+                // pedido do site: excluir a venda cancela o pedido lá (o cliente vê "Cancelado")
+                // e libera o vínculo — dá para usar "Restaurar" no pedido do site e refazer a venda
+                $pedidoSite = (int) ($item->pedido_ecommerce_id ?? 0);
+                if ($pedidoSite > 0) {
+                    \App\Models\EcommerceOrder::where('id', $pedidoSite)->update([
+                        'status' => 'cancelado',
+                        'cancelled_reason' => 'Venda #' . $item->id . ' excluída no ERP',
+                        'venda_id' => null,
+                        'updated_at' => now(),
+                    ]);
+                    \App\Models\EcommerceStockReservation::where('order_id', $pedidoSite)
+                        ->where('status', 'active')
+                        ->update(['status' => 'released']);
+                }
                 $item->delete();
             });
             session()->flash("flash_sucesso", "Venda deletada!");

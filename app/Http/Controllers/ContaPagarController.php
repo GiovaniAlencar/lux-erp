@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\DB;
 
 class ContaPagarController extends Controller
 {
+    /** Marca do título quitado como perda (sem saída de caixa). Cabe no tipo_pagamento (20). */
+    public const PERDA = 'perda sem caixa';
+
     public function index(Request $request)
     {
         $fornecedores = Fornecedor::where('empresa_id', request()->empresa_id)->get();
@@ -213,6 +216,9 @@ class ContaPagarController extends Controller
             if ((float) $request->valor_integral + 0.009 < (float) $item->valor_pago) {
                 return back()->with('flash_erro', 'O valor não pode ficar menor que o que já foi pago (R$ ' . __moeda($item->valor_pago) . ').');
             }
+            if ($request->has('fornecedor_id') && !$request->fornecedor_id) {
+                $request->merge(['fornecedor_id' => null]); // conta sem fornecedor (ex.: perfume quebrado)
+            }
             $item->filial_id = $request->filial_id;
             // pago / valor pago só mudam pelo "Pagar" (que lança a saída no extrato)
             $item->fill($request->except(array_merge(['status', 'valor_pago', 'empresa_id'], self::temDespesa() ? [] : ['despesa'])))->save();
@@ -273,6 +279,55 @@ class ContaPagarController extends Controller
             ->where('conta_pagar_id', $item->id)->orderBy('data')->orderBy('id')->get();
         $restante = \App\Services\Financeiro::restante($item);
         return view('conta_pagar.pay', compact('item', 'contas', 'baixas', 'restante'));
+    }
+
+    /**
+     * Baixar como perda: quita os títulos escolhidos SEM lançar saída no extrato (nenhum dinheiro sai).
+     * Para perfume quebrado/faltando e afins: a despesa já entra no fechamento pelo vencimento;
+     * aqui ele só deixa de aparecer em "A pagar". Só títulos em aberto e sem pagamento parcial.
+     */
+    public function baixarPerda(Request $request)
+    {
+        $request->validate(['ids' => 'required|array|max:500', 'ids.*' => 'integer']);
+        $ok = 0;
+        $pulados = 0;
+        foreach (ContaPagar::where('empresa_id', $request->empresa_id)->whereIn('id', $request->ids)->get() as $t) {
+            $temBaixa = \App\Models\FinMovimento::where('conta_pagar_id', $t->id)->exists();
+            if ($t->status || (float) $t->valor_pago > 0 || $temBaixa) {
+                $pulados++;
+                continue;
+            }
+            $t->valor_pago = $t->valor_integral;
+            $t->status = 1;
+            $t->data_pagamento = date('Y-m-d');
+            $t->tipo_pagamento = self::PERDA;
+            $t->save();
+            $ok++;
+        }
+        session()->flash($ok ? 'flash_sucesso' : 'flash_erro', $ok
+            ? $ok . ' conta(s) baixada(s) como perda, sem saída no extrato.' . ($pulados ? ' ' . $pulados . ' ignorada(s) (já pagas ou com pagamento parcial).' : '')
+            : 'Nenhuma conta baixada: escolha contas em aberto, sem pagamento parcial.');
+        return back();
+    }
+
+    /** Desfaz o "baixar como perda": o título volta a ficar em aberto. */
+    public function desfazerPerda(Request $request, $id)
+    {
+        $t = ContaPagar::findOrFail($id);
+        if (!__valida_objeto($t)) {
+            abort(403);
+        }
+        if ($t->tipo_pagamento !== self::PERDA || \App\Models\FinMovimento::where('conta_pagar_id', $t->id)->exists()) {
+            session()->flash('flash_erro', 'Esta conta não foi baixada como perda.');
+            return back();
+        }
+        $t->valor_pago = 0;
+        $t->status = 0;
+        $t->data_pagamento = null;
+        $t->tipo_pagamento = null;
+        $t->save();
+        session()->flash('flash_sucesso', 'Baixa como perda desfeita: a conta voltou para "em aberto".');
+        return back();
     }
 
     /** Baixa total ou parcial, na conta escolhida, com comprovante opcional. */

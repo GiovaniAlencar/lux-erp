@@ -673,6 +673,9 @@ Route::middleware([
     Route::group(['prefix' => 'contasPagar'], function () {
         Route::get('/{id}/pay', 'ContaPagarController@pay')->name('conta-pagar.pay');
         Route::put('/{id}/payPut', 'ContaPagarController@payPut')->name('conta-pagar.payPut');
+        // perda (quebrado/faltando): quita o título sem saída de dinheiro no extrato
+        Route::post('/baixar-perda', 'ContaPagarController@baixarPerda')->name('conta-pagar.baixar-perda');
+        Route::post('/{id}/desfazer-perda', 'ContaPagarController@desfazerPerda')->whereNumber('id')->name('conta-pagar.desfazer-perda');
     });
 
     Route::resource('conta-receber', 'ContaReceberController');
