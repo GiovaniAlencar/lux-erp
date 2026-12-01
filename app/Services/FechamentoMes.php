@@ -98,12 +98,34 @@ class FechamentoMes
         $cp = DB::table('conta_pagars as c')->leftJoin('categoria_contas as k', 'k.id', '=', 'c.categoria_id')
             ->where('c.empresa_id', $empresaId)->whereBetween('c.data_vencimento', [$iniS, $fimS])
             ->when($temDespesaFlag, fn ($q) => $q->where('c.despesa', 1), fn ($q) => $q->where('k.despesa', 1))
-            ->get(['c.id', 'c.referencia', 'c.valor_integral', 'c.data_vencimento', 'c.status', 'k.nome as categoria']);
+            ->get(['c.id', 'c.referencia', 'c.valor_integral', 'c.data_vencimento', 'c.status', 'k.nome as categoria'])
+            ->map(fn ($d) => tap($d, fn ($x) => $x->tipo = 'conta'));
+        $temForaMov = Schema::hasTable('fin_movimentos') && Schema::hasColumn('fin_movimentos', 'fora_despesa');
         $avulsas = Schema::hasTable('fin_movimentos') ? DB::table('fin_movimentos as m')->join('categoria_contas as k', 'k.id', '=', 'm.categoria_id')
             ->where('m.empresa_id', $empresaId)->where('m.tipo', 'saida')->whereNull('m.conta_pagar_id')
             ->where('m.origem', '!=', 'transferencia')->where('k.despesa', 1)
+            ->when($temForaMov, fn ($q) => $q->where('m.fora_despesa', 0))
             ->whereBetween('m.data', [$iniS, $fimS])
-            ->get(['m.id', 'm.descricao as referencia', 'm.valor as valor_integral', 'm.data as data_vencimento', 'k.nome as categoria']) : collect();
+            ->get(['m.id', 'm.descricao as referencia', 'm.valor as valor_integral', 'm.data as data_vencimento', 'k.nome as categoria'])
+            ->map(fn ($d) => tap($d, fn ($x) => $x->tipo = 'avulso')) : collect();
+
+        // tirados da despesa à mão neste mês (categoria é de despesa, mas o lançamento foi marcado "não é despesa")
+        $fora = [];
+        if ($temDespesaFlag) {
+            foreach (DB::table('conta_pagars as c')->join('categoria_contas as k', 'k.id', '=', 'c.categoria_id')
+                ->where('c.empresa_id', $empresaId)->whereBetween('c.data_vencimento', [$iniS, $fimS])
+                ->where('c.despesa', 0)->where('k.despesa', 1)
+                ->get(['c.id', 'c.referencia', 'c.valor_integral', 'c.data_vencimento', 'k.nome as categoria']) as $d) {
+                $fora[] = ['tipo' => 'conta', 'id' => (int) $d->id, 'data' => Carbon::parse($d->data_vencimento)->format('d/m/Y'), 'descricao' => (string) $d->referencia, 'categoria' => (string) $d->categoria, 'valor' => round((float) $d->valor_integral, 2)];
+            }
+        }
+        if ($temForaMov) {
+            foreach (DB::table('fin_movimentos as m')->leftJoin('categoria_contas as k', 'k.id', '=', 'm.categoria_id')
+                ->where('m.empresa_id', $empresaId)->where('m.fora_despesa', 1)->whereBetween('m.data', [$iniS, $fimS])
+                ->get(['m.id', 'm.descricao', 'm.valor', 'm.data', 'k.nome as categoria']) as $d) {
+                $fora[] = ['tipo' => 'avulso', 'id' => (int) $d->id, 'data' => Carbon::parse($d->data)->format('d/m/Y'), 'descricao' => (string) $d->descricao, 'categoria' => (string) $d->categoria, 'valor' => round((float) $d->valor, 2)];
+            }
+        }
 
         $grupos = [];
         foreach ($cp->concat($avulsas) as $d) {
@@ -115,6 +137,8 @@ class FechamentoMes
                 'descricao' => (string) $d->referencia,
                 'valor' => round((float) $d->valor_integral, 2),
                 'pago' => isset($d->status) ? (bool) $d->status : true,
+                'tipo' => $d->tipo,
+                'id' => (int) $d->id,
             ];
         }
         // taxa da maquininha: o cliente paga o acréscimo (entra no faturamento), a intermediadora repassa o líquido.
@@ -213,6 +237,7 @@ class FechamentoMes
             'margem' => $faturamento > 0 ? round($lucroBruto / $faturamento * 100, 1) : 0,
             'despesas_grupos' => array_values($grupos),
             'despesas' => $despesas,
+            'fora_despesa' => $fora,
             'liquido' => $liquido,
             'reinvestimento' => $reinvest,
             'base_socios' => $base,

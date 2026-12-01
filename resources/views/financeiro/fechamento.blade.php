@@ -42,7 +42,16 @@
                         <div class="collapse" id="dg{{ $k }}">
                             <table class="table table-sm small mb-0 mt-1">
                                 @foreach($g['itens'] as $i)
-                                    <tr><td class="text-muted text-nowrap" style="width:80px">{{ $i['data'] }}</td><td>{{ $i['descricao'] }} @if(!$i['pago'])<span class="badge bg-light text-dark border">a pagar</span>@endif</td><td class="text-end text-nowrap">{{ $m($i['valor']) }}</td></tr>
+                                    <tr><td class="text-muted text-nowrap" style="width:80px">{{ $i['data'] }}</td><td>{{ $i['descricao'] }} @if(!$i['pago'])<span class="badge bg-light text-dark border">a pagar</span>@endif</td><td class="text-end text-nowrap">{{ $m($i['valor']) }}</td>
+                                        <td class="text-end text-nowrap" style="width:1%">
+                                            @if(!$fechado && in_array($i['tipo'] ?? '', ['conta', 'avulso'], true))
+                                                @if($i['tipo'] === 'conta')<a href="{{ route('conta-pagar.edit', $i['id']) }}" class="btn btn-link btn-sm p-0 me-1" title="Editar a conta a pagar"><i class="bx bx-edit"></i></a>@endif
+                                                <form method="post" action="{{ route('fin.fechamento.fora-despesa') }}" class="d-inline" onsubmit="return confirm('Tirar «{{ addslashes($i['descricao']) }}» das despesas do mês? O lançamento continua existindo (a pagar/pago), só não diminui o lucro.');">
+                                                    @csrf <input type="hidden" name="mes" value="{{ $mes }}"><input type="hidden" name="tipo" value="{{ $i['tipo'] }}"><input type="hidden" name="id" value="{{ $i['id'] }}">
+                                                    <button class="btn btn-link btn-sm p-0 text-danger" title="Não é despesa (tirar do lucro do mês)"><i class="bx bx-minus-circle"></i></button>
+                                                </form>
+                                            @endif
+                                        </td></tr>
                                 @endforeach
                             </table>
                         </div>
@@ -51,6 +60,22 @@
                     <p class="text-muted small mb-0">Nenhuma despesa no mês. Lance em Contas a pagar (marcando "despesa") ou como saída avulsa com categoria de despesa.</p>
                 @endforelse
                 <div class="d-flex justify-content-between border-top pt-2 fw-bold"><span>Total de despesas</span><span class="text-danger">{{ $m($r['despesas']) }}</span></div>
+                @if(!empty($r['fora_despesa']))
+                    <div class="mt-3 small">
+                        <a data-bs-toggle="collapse" href="#fora" class="text-muted">Tirados da despesa neste mês ({{ count($r['fora_despesa']) }}) · {{ $m(array_sum(array_column($r['fora_despesa'], 'valor'))) }}</a>
+                        <div class="collapse" id="fora">
+                            <table class="table table-sm small mb-0 mt-1">
+                                @foreach($r['fora_despesa'] as $f)
+                                    <tr class="text-muted"><td class="text-nowrap" style="width:80px">{{ $f['data'] }}</td><td>{{ $f['descricao'] }} <span class="text-muted">· {{ $f['categoria'] }}</span></td><td class="text-end text-nowrap">{{ $m($f['valor']) }}</td>
+                                        <td class="text-end" style="width:1%">@if(!$fechado)
+                                            <form method="post" action="{{ route('fin.fechamento.fora-despesa') }}" class="d-inline">@csrf <input type="hidden" name="mes" value="{{ $mes }}"><input type="hidden" name="tipo" value="{{ $f['tipo'] }}"><input type="hidden" name="id" value="{{ $f['id'] }}"><input type="hidden" name="voltar" value="1">
+                                                <button class="btn btn-link btn-sm p-0" title="Voltar para as despesas"><i class="bx bx-undo"></i></button></form>
+                                        @endif</td></tr>
+                                @endforeach
+                            </table>
+                        </div>
+                    </div>
+                @endif
             </div></div>
 
             <div class="card mb-3"><div class="card-body">
