@@ -17,6 +17,7 @@
         <form class="d-flex gap-2 align-items-center" method="get">
             <input type="month" name="mes" value="{{ $mes }}" class="form-control form-control-sm" onchange="this.form.submit()">
             <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="btn-copiar"><i class="bx bx-copy"></i> Copiar texto</button>
+            <a href="{{ route('fin.fechamento.pdf', ['mes' => $mes]) }}" target="_blank" class="btn btn-sm btn-dark text-nowrap" title="{{ $fechado ? 'PDF do fechamento' : 'Prévia em PDF (mês ainda aberto)' }}"><i class="bx bxs-file-pdf"></i> PDF</a>
             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.print()" title="Imprimir"><i class="bx bx-printer"></i></button>
         </form>
     </div>

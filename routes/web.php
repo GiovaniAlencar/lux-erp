@@ -658,6 +658,7 @@ Route::middleware([
         Route::get('/contas', 'FinLuxController@contas')->name('fin.contas');
         Route::get('/fechamento', 'FechamentoController@index')->name('fin.fechamento');
         Route::post('/fechamento', 'FechamentoController@salvar')->name('fin.fechamento.salvar');
+        Route::get('/fechamento/pdf', 'FechamentoController@pdf')->name('fin.fechamento.pdf');
         Route::post('/fechamento/reabrir', 'FechamentoController@reabrir')->name('fin.fechamento.reabrir');
         Route::post('/fechamento/fora-despesa', 'FechamentoController@foraDespesa')->name('fin.fechamento.fora-despesa');
         Route::post('/contas', 'FinLuxController@salvarConta')->name('fin.contas.salvar');

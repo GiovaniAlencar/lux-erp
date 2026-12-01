@@ -60,6 +60,26 @@ class FechamentoController extends Controller
         return view('financeiro.fechamento', compact('mes', 'r', 'entradas', 'fechado', 'reg', 'texto', 'historico'));
     }
 
+    /** PDF do fechamento: os números guardados (mês fechado) ou a prévia ao vivo (mês aberto). */
+    public function pdf(Request $request)
+    {
+        $this->exigeAdm();
+        $mes = $this->mes($request);
+        $empresaId = (int) $request->empresa_id;
+        $reg = $this->registro($empresaId, $mes);
+        $fechado = $reg && $reg->status === 'fechado' && $reg->snapshot;
+        $r = $fechado ? json_decode($reg->snapshot, true) : FechamentoMes::calcular($empresaId, $mes, $this->entradas($empresaId, $mes, $reg));
+        $html = view('financeiro.fechamento_pdf', compact('mes', 'r', 'fechado', 'reg'))->render();
+        $pdf = new \Dompdf\Dompdf(['enable_remote' => false]);
+        $pdf->loadHtml($html, 'UTF-8');
+        $pdf->setPaper('A4');
+        $pdf->render();
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="fechamento-' . $mes . ($fechado ? '' : '-previa') . '.pdf"',
+        ]);
+    }
+
     public function salvar(Request $request)
     {
         $this->exigeAdm();
