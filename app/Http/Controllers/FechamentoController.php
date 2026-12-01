@@ -92,7 +92,12 @@ class FechamentoController extends Controller
                 $extras[] = ['tipo' => ($x['tipo'] ?? '') === 'pagar' ? 'pagar' : 'receber', 'descricao' => mb_substr($d, 0, 80), 'valor' => $v];
             }
         }
-        $entradas = ['socios' => $socios, 'reinvestimento' => Financeiro::valorBr($request->input('reinvestimento', '0')), 'extras' => $extras];
+        $estoqueCusto = trim((string) $request->input('estoque_custo', '')) !== '' ? Financeiro::valorBr($request->input('estoque_custo')) : null;
+        $anteriores = $this->entradas($empresaId, $mes, $reg);
+        $entradas = ['socios' => $socios, 'reinvestimento' => Financeiro::valorBr($request->input('reinvestimento', '0')), 'extras' => $extras,
+            'estoque_custo' => $estoqueCusto,
+            // mantém a anotação de "gravado automaticamente" só se o valor não foi trocado à mão
+            'estoque_auto_em' => ($estoqueCusto !== null && abs($estoqueCusto - (float) ($anteriores['estoque_custo'] ?? 0)) < 0.01) ? ($anteriores['estoque_auto_em'] ?? null) : null];
         $dados = ['entradas' => json_encode($entradas, JSON_UNESCAPED_UNICODE), 'usuario_id' => (int) (session('user_logged')['id'] ?? 0) ?: null, 'updated_at' => now()];
 
         if ($request->input('acao') === 'fechar') {

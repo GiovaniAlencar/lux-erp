@@ -57,7 +57,14 @@
                 <h6>Posição da loja em {{ $r['periodo'][1] }}</h6>
                 <table class="table table-sm align-middle mb-0">
                     <tr><td>Saldo nas contas <div class="small text-muted">@foreach($r['contas'] as $c){{ $c['nome'] }}: {{ $m($c['saldo']) }}@if(!$loop->last) · @endif @endforeach</div></td><td class="text-end fw-semibold text-nowrap">{{ $m($r['saldo_final']) }}</td></tr>
-                    <tr><td>Custo do estoque <div class="small text-muted">quantidade × custo atual de cada produto</div></td><td class="text-end fw-semibold text-nowrap">{{ $m($r['estoque']) }}</td></tr>
+                    <tr><td>Custo do estoque
+                        <div class="small text-muted">
+                            @if(!empty($r['estoque_gravado']))
+                                do fim do mês ({{ !empty($r['estoque_auto_em']) ? 'gravado automaticamente em ' . \Carbon\Carbon::parse($r['estoque_auto_em'])->format('d/m H:i') : 'informado à mão' }}) · hoje: {{ $m($r['estoque_atual'] ?? 0) }}
+                            @else
+                                quantidade × custo de <b>agora</b> (informe o do fim do mês ao lado se fechar depois)
+                            @endif
+                        </div></td><td class="text-end fw-semibold text-nowrap">{{ $m($r['estoque']) }}</td></tr>
                     <tr><td><a data-bs-toggle="collapse" href="#rec">Contas a receber</a> <span class="small text-muted">({{ count($r['receber']) }})</span>
                         <div class="collapse small" id="rec">@foreach($r['receber'] as $x)<div class="d-flex justify-content-between"><span>{{ $x['nome'] }}</span><span>{{ $m($x['valor']) }}</span></div>@endforeach</div></td><td class="text-end fw-semibold text-nowrap">{{ $m($r['a_receber']) }}</td></tr>
                     @if($r['extras_receber'])<tr><td>Extras a receber (informados)</td><td class="text-end fw-semibold">{{ $m($r['extras_receber']) }}</td></tr>@endif
@@ -79,6 +86,9 @@
                 <div class="card-body">
                     <h6>Divisão entre sócios</h6>
                     <div class="d-flex justify-content-between small mb-2"><span>Líquido do mês</span><b>{{ $m($r['liquido']) }}</b></div>
+                    <label class="form-label small mb-1">Custo do estoque no fim do mês ({{ $r['periodo'][1] }})</label>
+                    <input name="estoque_custo" inputmode="decimal" class="form-control form-control-sm" value="{{ !empty($entradas['estoque_custo']) ? __moeda($entradas['estoque_custo']) : '' }}" placeholder="vazio = estoque de agora ({{ $m($r['estoque_atual'] ?? $r['estoque']) }})" @disabled($fechado)>
+                    <div class="form-text mb-3">O sistema grava sozinho no último dia do mês às 23:55. Fechando depois sem esse valor, digite aqui o do backup.</div>
                     <label class="form-label small mb-1">Reinvestimento (fica na loja antes de dividir)</label>
                     <input name="reinvestimento" inputmode="decimal" class="form-control form-control-sm mb-3" value="{{ $entradas['reinvestimento'] ? __moeda($entradas['reinvestimento']) : '' }}" placeholder="0,00" @disabled($fechado)>
 

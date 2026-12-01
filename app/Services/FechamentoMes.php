@@ -50,7 +50,15 @@ class FechamentoMes
             ])->all();
     }
 
-    /** @param array $e entradas informadas (socios, reinvestimento, extras) */
+    /** Custo do estoque AGORA: quantidade × custo atual de cada produto. */
+    public static function custoEstoque(int $empresaId): float
+    {
+        return round((float) DB::table('estoques as e')->join('produtos as p', 'p.id', '=', 'e.produto_id')
+            ->where('p.empresa_id', $empresaId)->where('e.quantidade', '>', 0)
+            ->selectRaw('COALESCE(SUM(e.quantidade * COALESCE(p.valor_compra, 0)), 0) s')->value('s'), 2);
+    }
+
+    /** @param array $e entradas informadas (socios, reinvestimento, extras, estoque_custo) */
     public static function calcular(int $empresaId, string $mes, array $e = []): array
     {
         $ini = Carbon::createFromFormat('Y-m-d', $mes . '-01')->startOfDay();
@@ -150,9 +158,11 @@ class FechamentoMes
         $porConta = $contas->map(fn ($c) => ['nome' => $c->nome, 'saldo' => $saldoEm($c, $fimS)])->filter(fn ($c) => abs($c['saldo']) > 0.009)->values()->all();
         $saldoFinal = round(array_sum(array_column($porConta, 'saldo')), 2);
 
-        $estoque = round((float) DB::table('estoques as e')->join('produtos as p', 'p.id', '=', 'e.produto_id')
-            ->where('p.empresa_id', $empresaId)->where('e.quantidade', '>', 0)
-            ->selectRaw('COALESCE(SUM(e.quantidade * COALESCE(p.valor_compra, 0)), 0) s')->value('s'), 2);
+        // custo do estoque no fim do mês: o gravado (no último dia às 23:55, ou digitado à mão) vence;
+        // sem valor gravado, usa o de agora (só é exato se o fechamento for feito no próprio dia)
+        $estoqueAtual = self::custoEstoque($empresaId);
+        $estoqueGravado = round(max(0, (float) ($e['estoque_custo'] ?? 0)), 2);
+        $estoque = $estoqueGravado > 0 ? $estoqueGravado : $estoqueAtual;
 
         $receber = DB::table('conta_recebers as r')->leftJoin('clientes as c', 'c.id', '=', 'r.cliente_id')
             ->where('r.empresa_id', $empresaId)->where('r.status', 0)
@@ -212,6 +222,9 @@ class FechamentoMes
             'saldo_final' => $saldoFinal,
             'contas' => $porConta,
             'estoque' => $estoque,
+            'estoque_gravado' => $estoqueGravado > 0,
+            'estoque_atual' => $estoqueAtual,
+            'estoque_auto_em' => $e['estoque_auto_em'] ?? null,
             'receber' => $receber,
             'a_receber' => $aReceber,
             'pagar' => $pagar,
