@@ -658,7 +658,9 @@ Route::middleware([
         Route::get('/contas', 'FinLuxController@contas')->name('fin.contas');
         Route::get('/fechamento', 'FechamentoController@index')->name('fin.fechamento');
         Route::post('/fechamento', 'FechamentoController@salvar')->name('fin.fechamento.salvar');
+        Route::get('/fechamento/pdf', 'FechamentoController@pdf')->name('fin.fechamento.pdf');
         Route::post('/fechamento/reabrir', 'FechamentoController@reabrir')->name('fin.fechamento.reabrir');
+        Route::post('/fechamento/fora-despesa', 'FechamentoController@foraDespesa')->name('fin.fechamento.fora-despesa');
         Route::post('/contas', 'FinLuxController@salvarConta')->name('fin.contas.salvar');
         Route::get('/extrato', 'FinLuxController@extrato')->name('fin.extrato');
         Route::post('/lancar', 'FinLuxController@lancar')->name('fin.lancar');
@@ -673,6 +675,9 @@ Route::middleware([
     Route::group(['prefix' => 'contasPagar'], function () {
         Route::get('/{id}/pay', 'ContaPagarController@pay')->name('conta-pagar.pay');
         Route::put('/{id}/payPut', 'ContaPagarController@payPut')->name('conta-pagar.payPut');
+        // perda (quebrado/faltando): quita o título sem saída de dinheiro no extrato
+        Route::post('/baixar-perda', 'ContaPagarController@baixarPerda')->name('conta-pagar.baixar-perda');
+        Route::post('/{id}/desfazer-perda', 'ContaPagarController@desfazerPerda')->whereNumber('id')->name('conta-pagar.desfazer-perda');
     });
 
     Route::resource('conta-receber', 'ContaReceberController');

@@ -24,6 +24,8 @@ class Kernel extends ConsoleKernel
         $schedule->command('whatsapp:clientes --limite=1')->everyMinute()->withoutOverlapping(10);
         $schedule->command('rotas:geocodificar')->everyMinute()->withoutOverlapping(10);
         $schedule->command('crm:processar')->everyMinute()->withoutOverlapping(10);
+        // custo do estoque do fim do mês, para o fechamento feito depois usar o do dia 30/31
+        $schedule->command('lux:foto-estoque')->dailyAt('23:55')->when(fn () => now()->isLastOfMonth());
     }
 
     /**

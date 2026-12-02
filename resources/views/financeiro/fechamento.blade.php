@@ -17,6 +17,7 @@
         <form class="d-flex gap-2 align-items-center" method="get">
             <input type="month" name="mes" value="{{ $mes }}" class="form-control form-control-sm" onchange="this.form.submit()">
             <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="btn-copiar"><i class="bx bx-copy"></i> Copiar texto</button>
+            <a href="{{ route('fin.fechamento.pdf', ['mes' => $mes]) }}" target="_blank" class="btn btn-sm btn-dark text-nowrap" title="{{ $fechado ? 'PDF do fechamento' : 'Prévia em PDF (mês ainda aberto)' }}"><i class="bx bxs-file-pdf"></i> PDF</a>
             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.print()" title="Imprimir"><i class="bx bx-printer"></i></button>
         </form>
     </div>
@@ -42,7 +43,16 @@
                         <div class="collapse" id="dg{{ $k }}">
                             <table class="table table-sm small mb-0 mt-1">
                                 @foreach($g['itens'] as $i)
-                                    <tr><td class="text-muted text-nowrap" style="width:80px">{{ $i['data'] }}</td><td>{{ $i['descricao'] }} @if(!$i['pago'])<span class="badge bg-light text-dark border">a pagar</span>@endif</td><td class="text-end text-nowrap">{{ $m($i['valor']) }}</td></tr>
+                                    <tr><td class="text-muted text-nowrap" style="width:80px">{{ $i['data'] }}</td><td>{{ $i['descricao'] }} @if(!$i['pago'])<span class="badge bg-light text-dark border">a pagar</span>@endif</td><td class="text-end text-nowrap">{{ $m($i['valor']) }}</td>
+                                        <td class="text-end text-nowrap" style="width:1%">
+                                            @if(!$fechado && in_array($i['tipo'] ?? '', ['conta', 'avulso'], true))
+                                                @if($i['tipo'] === 'conta')<a href="{{ route('conta-pagar.edit', $i['id']) }}" class="btn btn-link btn-sm p-0 me-1" title="Editar a conta a pagar"><i class="bx bx-edit"></i></a>@endif
+                                                <form method="post" action="{{ route('fin.fechamento.fora-despesa') }}" class="d-inline" onsubmit="return confirm('Tirar «{{ addslashes($i['descricao']) }}» das despesas do mês? O lançamento continua existindo (a pagar/pago), só não diminui o lucro.');">
+                                                    @csrf <input type="hidden" name="mes" value="{{ $mes }}"><input type="hidden" name="tipo" value="{{ $i['tipo'] }}"><input type="hidden" name="id" value="{{ $i['id'] }}">
+                                                    <button class="btn btn-link btn-sm p-0 text-danger" title="Não é despesa (tirar do lucro do mês)"><i class="bx bx-minus-circle"></i></button>
+                                                </form>
+                                            @endif
+                                        </td></tr>
                                 @endforeach
                             </table>
                         </div>
@@ -51,13 +61,36 @@
                     <p class="text-muted small mb-0">Nenhuma despesa no mês. Lance em Contas a pagar (marcando "despesa") ou como saída avulsa com categoria de despesa.</p>
                 @endforelse
                 <div class="d-flex justify-content-between border-top pt-2 fw-bold"><span>Total de despesas</span><span class="text-danger">{{ $m($r['despesas']) }}</span></div>
+                @if(!empty($r['fora_despesa']))
+                    <div class="mt-3 small">
+                        <a data-bs-toggle="collapse" href="#fora" class="text-muted">Tirados da despesa neste mês ({{ count($r['fora_despesa']) }}) · {{ $m(array_sum(array_column($r['fora_despesa'], 'valor'))) }}</a>
+                        <div class="collapse" id="fora">
+                            <table class="table table-sm small mb-0 mt-1">
+                                @foreach($r['fora_despesa'] as $f)
+                                    <tr class="text-muted"><td class="text-nowrap" style="width:80px">{{ $f['data'] }}</td><td>{{ $f['descricao'] }} <span class="text-muted">· {{ $f['categoria'] }}</span></td><td class="text-end text-nowrap">{{ $m($f['valor']) }}</td>
+                                        <td class="text-end" style="width:1%">@if(!$fechado)
+                                            <form method="post" action="{{ route('fin.fechamento.fora-despesa') }}" class="d-inline">@csrf <input type="hidden" name="mes" value="{{ $mes }}"><input type="hidden" name="tipo" value="{{ $f['tipo'] }}"><input type="hidden" name="id" value="{{ $f['id'] }}"><input type="hidden" name="voltar" value="1">
+                                                <button class="btn btn-link btn-sm p-0" title="Voltar para as despesas"><i class="bx bx-undo"></i></button></form>
+                                        @endif</td></tr>
+                                @endforeach
+                            </table>
+                        </div>
+                    </div>
+                @endif
             </div></div>
 
             <div class="card mb-3"><div class="card-body">
                 <h6>Posição da loja em {{ $r['periodo'][1] }}</h6>
                 <table class="table table-sm align-middle mb-0">
                     <tr><td>Saldo nas contas <div class="small text-muted">@foreach($r['contas'] as $c){{ $c['nome'] }}: {{ $m($c['saldo']) }}@if(!$loop->last) · @endif @endforeach</div></td><td class="text-end fw-semibold text-nowrap">{{ $m($r['saldo_final']) }}</td></tr>
-                    <tr><td>Custo do estoque <div class="small text-muted">quantidade × custo atual de cada produto</div></td><td class="text-end fw-semibold text-nowrap">{{ $m($r['estoque']) }}</td></tr>
+                    <tr><td>Custo do estoque
+                        <div class="small text-muted">
+                            @if(!empty($r['estoque_gravado']))
+                                do fim do mês ({{ !empty($r['estoque_auto_em']) ? 'gravado automaticamente em ' . \Carbon\Carbon::parse($r['estoque_auto_em'])->format('d/m H:i') : 'informado à mão' }}) · hoje: {{ $m($r['estoque_atual'] ?? 0) }}
+                            @else
+                                quantidade × custo de <b>agora</b> (informe o do fim do mês ao lado se fechar depois)
+                            @endif
+                        </div></td><td class="text-end fw-semibold text-nowrap">{{ $m($r['estoque']) }}</td></tr>
                     <tr><td><a data-bs-toggle="collapse" href="#rec">Contas a receber</a> <span class="small text-muted">({{ count($r['receber']) }})</span>
                         <div class="collapse small" id="rec">@foreach($r['receber'] as $x)<div class="d-flex justify-content-between"><span>{{ $x['nome'] }}</span><span>{{ $m($x['valor']) }}</span></div>@endforeach</div></td><td class="text-end fw-semibold text-nowrap">{{ $m($r['a_receber']) }}</td></tr>
                     @if($r['extras_receber'])<tr><td>Extras a receber (informados)</td><td class="text-end fw-semibold">{{ $m($r['extras_receber']) }}</td></tr>@endif
@@ -79,6 +112,9 @@
                 <div class="card-body">
                     <h6>Divisão entre sócios</h6>
                     <div class="d-flex justify-content-between small mb-2"><span>Líquido do mês</span><b>{{ $m($r['liquido']) }}</b></div>
+                    <label class="form-label small mb-1">Custo do estoque no fim do mês ({{ $r['periodo'][1] }})</label>
+                    <input name="estoque_custo" inputmode="decimal" class="form-control form-control-sm" value="{{ !empty($entradas['estoque_custo']) ? __moeda($entradas['estoque_custo']) : '' }}" placeholder="vazio = estoque de agora ({{ $m($r['estoque_atual'] ?? $r['estoque']) }})" @disabled($fechado)>
+                    <div class="form-text mb-3">O sistema grava sozinho no último dia do mês às 23:55. Fechando depois sem esse valor, digite aqui o do backup.</div>
                     <label class="form-label small mb-1">Reinvestimento (fica na loja antes de dividir)</label>
                     <input name="reinvestimento" inputmode="decimal" class="form-control form-control-sm mb-3" value="{{ $entradas['reinvestimento'] ? __moeda($entradas['reinvestimento']) : '' }}" placeholder="0,00" @disabled($fechado)>
 
