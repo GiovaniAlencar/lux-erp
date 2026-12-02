@@ -979,6 +979,9 @@ Route::middleware([
         Route::get('/carne', 'CarneController@index')->name('vendas.carne');
     });
 
+    // Financeiro › Vendas × entradas: cada venda do período contra o que entrou nas contas (só adm)
+    Route::get('/financeiro-lux/vendas-x-entradas', 'ConciliacaoVendasController@index')->name('fin.conciliacao');
+
     // comprovantes de pagamento anexados à venda
     Route::group(['prefix' => 'vendas-comprovantes'], function () {
         Route::get('/venda/{id}', 'VendaComprovanteController@listar')->name('vendas-comprovantes.listar');
