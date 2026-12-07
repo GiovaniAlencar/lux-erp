@@ -52,16 +52,11 @@ class EcommercePayController extends Controller
 			// $error = $this->trataErros($payment->error);
 			// return response()->json($error, 401);
 
-<<<<<<< HEAD
 			session()->flash("mensagem_erro", $payment->error);
 			// return redirect()->back();
 			$link = $config->link;
 			$default = $this->getDadosDefault($link);
 			return redirect($default['rota'] . '/endereco');
-=======
-			session()->flash("flash_erro", $payment->error);
-			return redirect()->back();
->>>>>>> refs/remotes/origin/main
 
 		}else{
 			$pedido->transacao_id = $payment->id;
@@ -82,11 +77,7 @@ class EcommercePayController extends Controller
 
 			return redirect('/ecommercePay/finalizado/'.$pedido->hash);
 		}
-<<<<<<< HEAD
 		// print_r($request->all());
-=======
-		print_r($request->all());
->>>>>>> refs/remotes/origin/main
 
 	}
 	public function paymentBoleto(Request $request){
@@ -121,25 +112,11 @@ class EcommercePayController extends Controller
 				"street_name" => $config->rua,
 				"street_number" => $config->numero,
 				"neighborhood" => $config->bairro,
-<<<<<<< HEAD
 				"city" => $config->cidade->nome,
 				"federal_unit" => $config->cidade->uf
 			)
 		);
 
-=======
-				"city" => $config->cidade,
-				"federal_unit" => $config->uf
-			)
-		);
-
-		// echo "<pre>";
-		// print_r($payment);
-		// echo "</pre>";
-
-		// die;
-
->>>>>>> refs/remotes/origin/main
 		$payment->save();
 
 		if($payment->transaction_details){
@@ -164,16 +141,11 @@ class EcommercePayController extends Controller
 			return redirect('/ecommercePay/finalizado/'.$pedido->hash);
 		}else{
 			
-<<<<<<< HEAD
 			session()->flash("mensagem_erro", $payment->error);
 			// return redirect()->back();
 			$link = $config->link;
 			$default = $this->getDadosDefault($link);
 			return redirect($default['rota'] . '/endereco');
-=======
-			session()->flash("flash_erro", $payment->error);
-			return redirect()->back();
->>>>>>> refs/remotes/origin/main
 		}
 
 	}
@@ -181,33 +153,19 @@ class EcommercePayController extends Controller
 	public function paymentPix(Request $request){
 
 		$pedido = PedidoEcommerce::find($request->carrinho_id);
-<<<<<<< HEAD
 		$config = ConfigEcommerce::
 		where('empresa_id', $pedido->empresa_id)
 		->first();
 
-=======
-		$config = ConfigEcommerce::where('empresa_id', $pedido->empresa_id)->first();
-
-		// dd($config->mercadopago_access_token);
->>>>>>> refs/remotes/origin/main
 		\MercadoPago\SDK::setAccessToken($config->mercadopago_access_token);
 
 		$payment = new \MercadoPago\Payment();
 
-<<<<<<< HEAD
-=======
-
->>>>>>> refs/remotes/origin/main
 		$payment->transaction_amount = (float)$request->transactionAmount;
 		$payment->description = $request->description;
 		$payment->payment_method_id = "pix";
 
 		$docNumber = preg_replace('/[^0-9]/', '', $request->docNumber);
-<<<<<<< HEAD
-=======
-
->>>>>>> refs/remotes/origin/main
 		$cep = str_replace("-", "", $config->cep);
 		$payment->payer = array(
 			"email" => $request->payerEmail,
@@ -222,13 +180,8 @@ class EcommercePayController extends Controller
 				"street_name" => $config->rua,
 				"street_number" => $config->numero,
 				"neighborhood" => $config->bairro,
-<<<<<<< HEAD
 				"city" => $config->cidade->nome,
 				"federal_unit" => $config->cidade->uf
-=======
-				"city" => $config->cidade,
-				"federal_unit" => $config->uf
->>>>>>> refs/remotes/origin/main
 			)
 		);
 
@@ -258,16 +211,11 @@ class EcommercePayController extends Controller
 
 			return redirect('/ecommercePay/finalizado/'.$pedido->hash);
 		}else{
-<<<<<<< HEAD
 			session()->flash("mensagem_erro", $payment->error);
 			$link = $config->link;
 			$default = $this->getDadosDefault($link);
 
 			return redirect($default['rota'] . '/endereco');
-=======
-			session()->flash("flash_erro", $payment->error);
-			return redirect()->back();
->>>>>>> refs/remotes/origin/main
 		}
 
 	}
@@ -416,7 +364,6 @@ class EcommercePayController extends Controller
 		$config = ConfigEcommerce::
 		where('empresa_id', $pedido->empresa_id)
 		->first();
-<<<<<<< HEAD
 		if(env('MAIL_USERNAME') != ""){
 			Mail::send('mail.pedido_finalizado', ['pedido' => $pedido, 
 				'config' => $config], function($m) use ($pedido, $config){
@@ -427,16 +374,6 @@ class EcommercePayController extends Controller
 					$m->to($pedido->cliente->email);
 				});
 		}
-=======
-		Mail::send('mail.pedido_finalizado', ['pedido' => $pedido, 
-			'config' => $config], function($m) use ($pedido, $config){
-
-				$nomeEmail = $config->nome;
-				$m->from(env('MAIL_USERNAME'), $nomeEmail);
-				$m->subject('Pedido realizado');
-				$m->to($pedido->cliente->email);
-			});
->>>>>>> refs/remotes/origin/main
 	}
 
 	public function finalizaOrcamento(Request $request){

@@ -54,6 +54,16 @@ return [
         'key' => env('LUX_CATALOGO_API_KEY', ''),
     ],
 
+    // Sugestão de compra: prazo de entrega e folga (dias de estoque além do prazo) por curva ABC
+    'compras' => [
+        'prazo' => (int) env('LUX_COMPRAS_PRAZO', 15),
+        'folga_a' => (int) env('LUX_COMPRAS_FOLGA_A', 20),
+        'folga_b' => (int) env('LUX_COMPRAS_FOLGA_B', 10),
+        'folga_c' => (int) env('LUX_COMPRAS_FOLGA_C', 5),
+        'alerta_a' => (int) env('LUX_COMPRAS_ALERTA_A', 20), // curva A que acaba em menos que isso fica vermelha
+        'alerta_b' => (int) env('LUX_COMPRAS_ALERTA_B', 15),
+    ],
+
     'evolution' => [
         'url' => rtrim((string) env('EVOLUTION_URL', ''), '/'),
         'key' => env('EVOLUTION_KEY', ''),

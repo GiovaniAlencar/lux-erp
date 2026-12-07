@@ -59,6 +59,7 @@ class Menu
 				'titulo' => 'Compras',
 				'icone' => 'bx bx-import',
 				'subs' => [
+					$item('Sugestão de compra', 'compras.sugestao'),
 					$item('Pedidos de compra (US$/R$)', 'compra-pedidos.index'),
 					$item('Pedido de compra', 'compraManual.index'),
 					$item('Compras', 'compras.index'),

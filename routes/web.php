@@ -984,6 +984,10 @@ Route::middleware([
         Route::get('/carne', 'CarneController@index')->name('vendas.carne');
     });
 
+    // Compras › Sugestão de compra (estoque × ritmo de venda; só adm)
+    Route::get('/sugestao-compra', 'SugestaoCompraController@index')->name('compras.sugestao');
+    Route::post('/sugestao-compra/pedido', 'SugestaoCompraController@gerarPedido')->name('compras.sugestao.pedido');
+
     // Financeiro › Vendas × entradas: cada venda do período contra o que entrou nas contas (só adm)
     Route::get('/financeiro-lux/vendas-x-entradas', 'ConciliacaoVendasController@index')->name('fin.conciliacao');
 
