@@ -23,6 +23,7 @@ class SugestaoCompra
     const JANELA = 90;
     const RECENTE = 14;
     const NORMAL = 60;
+    const HISTORICO = 365; // até quanto tempo antes da janela procurar venda de produto zerado
 
     public static function config(array $over = []): array
     {
@@ -134,7 +135,62 @@ class SugestaoCompra
                 $avise[(int) $r->produto_id] = ['n' => (int) $r->n, 'desde' => $r->desde];
             }
         }
-        $ids = array_unique(array_merge(array_keys($venda), array_keys(array_filter($estoque, fn ($q) => $q > 0)), array_keys($caminho), array_keys($avise)));
+        // ---------- zerados há tempo ----------
+        // Sem venda e sem estoque na janela (ex.: em falta no mercado), mas que venderam nos 12 meses antes.
+        // O ritmo vem dos 60 dias que terminam na última venda (≈ o último período em que tinha estoque).
+        $hist = [];
+        $iniHist = $ini->copy()->subDays(self::HISTORICO)->format('Y-m-d');
+        $histVenda = [];
+        $somarHist = function ($rows) use (&$histVenda) {
+            foreach ($rows as $r) {
+                $h = &$histVenda[(int) $r->produto_id][$r->dia];
+                $h = ['q' => ($h['q'] ?? 0) + (float) $r->q, 'f' => ($h['f'] ?? 0) + (float) $r->f];
+                unset($h);
+            }
+        };
+        $somarHist(DB::table('item_vendas as i')->join('vendas as v', 'v.id', '=', 'i.venda_id')
+            ->where('v.empresa_id', $empresaId)
+            ->whereRaw("$dataVenda >= ? AND $dataVenda < ?", [$iniHist . ' 00:00:00', $iniS . ' 00:00:00'])
+            ->where(fn ($q) => $q->whereNull('v.estado_emissao')->orWhere('v.estado_emissao', '!=', 'cancelado'))
+            ->when(Schema::hasColumn('vendas', 'status_pedido'), fn ($q) => $q->where(fn ($w) => $w->whereNull('v.status_pedido')->orWhere('v.status_pedido', '!=', 'cancelada')))
+            ->groupBy('i.produto_id', DB::raw("DATE($dataVenda)"))
+            ->get([DB::raw('i.produto_id'), DB::raw("DATE($dataVenda) as dia"), DB::raw('SUM(i.quantidade) as q'), DB::raw('SUM(i.quantidade * i.valor) as f')]));
+        if (Schema::hasTable('item_venda_caixas')) {
+            $somarHist(DB::table('item_venda_caixas as i')->join('venda_caixas as v', 'v.id', '=', 'i.venda_caixa_id')
+                ->where('v.empresa_id', $empresaId)
+                ->whereRaw("$dataVenda >= ? AND $dataVenda < ?", [$iniHist . ' 00:00:00', $iniS . ' 00:00:00'])
+                ->where(fn ($q) => $q->whereNull('v.estado_emissao')->orWhere('v.estado_emissao', '!=', 'cancelado'))
+                ->where(fn ($q) => $q->whereNull('v.rascunho')->orWhere('v.rascunho', 0))
+                ->groupBy('i.produto_id', DB::raw("DATE($dataVenda)"))
+                ->get([DB::raw('i.produto_id'), DB::raw("DATE($dataVenda) as dia"), DB::raw('SUM(i.quantidade) as q'), DB::raw('SUM(i.quantidade * i.valor) as f')]));
+        }
+        foreach ($histVenda as $pid => $porDia) {
+            if (isset($venda[$pid]) || isset($entrada[$pid]) || ($estoque[$pid] ?? 0) > 0) {
+                continue; // teve movimento na janela: entra no cálculo normal
+            }
+            krsort($porDia);
+            $ultima = array_key_first($porDia);
+            $corte = Carbon::parse($ultima)->subDays(self::NORMAL - 1)->format('Y-m-d');
+            $q = 0;
+            $f = 0;
+            $primeira = $ultima;
+            foreach ($porDia as $dia => $x) {
+                if ($dia < $corte) {
+                    break;
+                }
+                $q += $x['q'];
+                $f += $x['f'];
+                $primeira = $dia;
+            }
+            // dias entre a primeira e a última venda do período (mín. 14, para não inflar quem vendeu pouco)
+            $span = min(self::NORMAL, max(14, Carbon::parse($primeira)->diffInDays(Carbon::parse($ultima)) + 1));
+            if ($q <= 0) {
+                continue;
+            }
+            $hist[$pid] = ['ritmo' => $q / $span, 'q' => $q, 'ultima' => $ultima, 'fat90' => $f / $span * self::JANELA];
+        }
+
+        $ids = array_unique(array_merge(array_keys($venda), array_keys(array_filter($estoque, fn ($q) => $q > 0)), array_keys($caminho), array_keys($avise), array_keys($hist)));
         if (!$ids) {
             return ['linhas' => [], 'ref' => $ref->format('Y-m-d'), 'cfg' => $cfg, 'simulando' => $simulando];
         }
@@ -158,6 +214,17 @@ class SugestaoCompra
             $acum += $f;
             $curva[$pid] = $totalFat > 0 && ($acum - $f) / $totalFat < 0.80 ? 'A' : ($totalFat > 0 && ($acum - $f) / $totalFat < 0.95 ? 'B' : 'C');
         }
+
+        // corte de faturamento das curvas, para encaixar os zerados há tempo pelo faturamento que teriam
+        $corteA = $corteB = INF;
+        foreach ($fatAtivos as $pid => $f) {
+            if ($curva[$pid] === 'A') {
+                $corteA = min($corteA, $f);
+            } elseif ($curva[$pid] === 'B') {
+                $corteB = min($corteB, $f);
+            }
+        }
+        $corteB = min($corteB, $corteA);
 
         // ---------- por produto ----------
         $refS = $ref->format('Y-m-d');
@@ -200,6 +267,13 @@ class SugestaoCompra
             $cv = $curva[$pid] ?? 'C';
             $pico = $rNor > 0 ? $rRec > 1.5 * $rNor : $rRec > 0;
             $ritmoUsado = $cv === 'A' ? max($rRec, $rNor) : $rNor;
+            $zl = $hist[$pid] ?? null; // zerado há tempo
+            if ($zl) {
+                $cv = $zl['fat90'] >= $corteA ? 'A' : ($zl['fat90'] >= $corteB ? 'B' : 'C');
+                $rRec = 0.0;
+                $rNor = $ritmoUsado = $zl['ritmo'];
+                $pico = false;
+            }
             $est = (float) ($estoqueRef ?? 0);
             $cam = (float) ($caminho[$pid] ?? 0);
             $alvoDias = $cfg['prazo'] + $cfg['folga'][$cv];
@@ -212,7 +286,7 @@ class SugestaoCompra
                 $sugPico = max($sugPico, $sug);
             }
             $diasAcaba = $ritmoUsado > 0 ? $est / $ritmoUsado : null;
-            $alerta = $cfg['alerta'][$cv] > 0 && $diasAcaba !== null && $diasAcaba < $cfg['alerta'][$cv];
+            $alerta = !$zl && $cfg['alerta'][$cv] > 0 && $diasAcaba !== null && $diasAcaba < $cfg['alerta'][$cv];
             $linhas[] = [
                 'id' => $pid, 'nome' => (string) $p->nome, 'marca' => (string) ($p->marca ?? ''), 'marca_id' => (int) $p->marca_id,
                 'categoria' => (string) ($p->categoria ?? ''), 'categoria_id' => (int) $p->categoria_id,
@@ -226,6 +300,8 @@ class SugestaoCompra
                 'custo' => (float) $p->valor_compra,
                 'avise' => $avise[$pid]['n'] ?? 0,
                 'avise_desde' => isset($avise[$pid]) ? Carbon::parse($avise[$pid]['desde'])->format('d/m') : null,
+                'zerado_longo' => (bool) $zl,
+                'zerado_desde' => $zl ? Carbon::parse($zl['ultima'])->format('d/m/y') : null,
             ];
         }
         return ['linhas' => $linhas, 'ref' => $refS, 'cfg' => $cfg, 'simulando' => $simulando];

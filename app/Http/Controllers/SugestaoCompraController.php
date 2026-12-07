@@ -45,13 +45,16 @@ class SugestaoCompraController extends Controller
             ->when(in_array($curvaF, ['A', 'B', 'C'], true), fn ($c) => $c->where('curva', $curvaF))
             ->when($busca !== '', fn ($c) => $c->filter(fn ($l) => str_contains(mb_strtolower($l['nome'] . ' ' . $l['marca']), $busca)))
             ->when($mostrar === 'avise', fn ($c) => $c->filter(fn ($l) => $l['avise'] > 0))
-            ->when($mostrar === 'comprar', fn ($c) => $c->filter(fn ($l) => $l['sugestao'] > 0 || $l['alerta'] || $l['avise'] > 0))
+            ->when($mostrar === 'zerados', fn ($c) => $c->filter(fn ($l) => $l['zerado_longo']))
+            // zerados há tempo ficam no filtro próprio (alguns saíram de linha), a não ser que tenha gente no avise-me
+            ->when($mostrar === 'comprar', fn ($c) => $c->filter(fn ($l) => $l['avise'] > 0 || (!$l['zerado_longo'] && ($l['sugestao'] > 0 || $l['alerta']))))
             // prioridade: curva A acabando, depois quem tem cliente esperando no "avise-me", depois curva e dias
             ->sortBy(fn ($l) => [$l['alerta'] ? 0 : 1, -$l['avise'], ['A' => 0, 'B' => 1, 'C' => 2][$l['curva']], $l['dias_acaba'] ?? 99999])
             ->values();
 
         $alertasA = $todas->where('curva', 'A')->where('alerta', true)->count();
         $aviseTotal = $todas->where('avise', '>', 0);
+        $zeradosLongo = $todas->where('zerado_longo', true)->count();
         $fornecedoresUlt = SugestaoCompra::ultimosFornecedores($empresaId, $linhas->pluck('id')->all());
         $marcas = $todas->where('marca_id', '>', 0)->unique('marca_id')->sortBy('marca')->pluck('marca', 'marca_id');
         $categorias = $todas->where('categoria_id', '>', 0)->unique('categoria_id')->sortBy('categoria')->pluck('categoria', 'categoria_id');
@@ -59,6 +62,7 @@ class SugestaoCompraController extends Controller
 
         return view('compras.sugestao', [
             'linhas' => $linhas, 'r' => $r, 'cfg' => $cfg, 'alertasA' => $alertasA,
+            'zeradosLongo' => $zeradosLongo,
             'aviseProdutos' => $aviseTotal->count(), 'aviseClientes' => $aviseTotal->sum('avise'),
             'fornecedoresUlt' => $fornecedoresUlt, 'marcas' => $marcas, 'categorias' => $categorias,
             'fornecedores' => $fornecedores, 'pedidosAtivo' => PedidoCompra::ativo(),

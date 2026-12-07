@@ -26,6 +26,11 @@
             <a href="{{ request()->fullUrlWithQuery(['mostrar' => 'avise']) }}" class="alert-link">Ver só esses</a></div>
     @endif
 
+    @if($zeradosLongo && $f['mostrar'] !== 'zerados')
+        <div class="alert alert-secondary py-2"><i class="bx bx-time"></i> {{ $zeradosLongo }} produto(s) <b>zerados há mais de 90 dias</b> que vendiam antes (falta no mercado, esquecidos…).
+            <a href="{{ request()->fullUrlWithQuery(['mostrar' => 'zerados']) }}" class="alert-link">Ver esses</a></div>
+    @endif
+
     <form method="get" class="card mb-3"><div class="card-body py-2">
         <div class="row g-2 align-items-end">
             <div class="col-md-3"><label class="form-label small mb-0">Marca</label>
@@ -35,7 +40,7 @@
             <div class="col-6 col-md-1"><label class="form-label small mb-0">Curva</label>
                 <select name="curva" class="form-select form-select-sm" onchange="this.form.submit()"><option value="">Todas</option>@foreach(['A', 'B', 'C'] as $c)<option @selected($f['curva'] === $c)>{{ $c }}</option>@endforeach</select></div>
             <div class="col-6 col-md-2"><label class="form-label small mb-0">Mostrar</label>
-                <select name="mostrar" class="form-select form-select-sm" onchange="this.form.submit()"><option value="comprar" @selected(!in_array($f['mostrar'], ['todos', 'avise'], true))>Só o que comprar</option><option value="avise" @selected($f['mostrar'] === 'avise')>Só com avise-me</option><option value="todos" @selected($f['mostrar'] === 'todos')>Todos</option></select></div>
+                <select name="mostrar" class="form-select form-select-sm" onchange="this.form.submit()"><option value="comprar" @selected(!in_array($f['mostrar'], ['todos', 'avise', 'zerados'], true))>Só o que comprar</option><option value="avise" @selected($f['mostrar'] === 'avise')>Só com avise-me</option><option value="zerados" @selected($f['mostrar'] === 'zerados')>Zerados há tempo</option><option value="todos" @selected($f['mostrar'] === 'todos')>Todos</option></select></div>
             <div class="col-md-2"><label class="form-label small mb-0">Buscar</label><input name="q" value="{{ $f['q'] }}" class="form-control form-control-sm" placeholder="produto ou marca"></div>
             <div class="col-md-2 d-flex gap-1">
                 <button class="btn btn-sm btn-primary flex-grow-1"><i class="bx bx-search"></i></button>
@@ -78,6 +83,7 @@
                             <td style="min-width:220px">
                                 <div class="fw-semibold">{{ $l['nome'] }}</div>
                                 <div class="small text-muted">{{ $l['marca'] ?: 'sem marca' }}{{ $l['categoria'] ? ' · ' . $l['categoria'] : '' }}</div>
+                                @if($l['zerado_longo'])<span class="badge bg-secondary" title="Sem estoque e sem venda nos últimos 90 dias. A venda/dia é do período antes de zerar.">zerado desde {{ $l['zerado_desde'] }} · vendia {{ $n($l['ritmo'], 1) }}/dia</span>@endif
                                 @if($l['avise'] > 0)<span class="badge bg-warning text-dark" title="Clientes que pediram no site para avisar quando chegar (desde {{ $l['avise_desde'] }})"><i class="bx bx-bell"></i> {{ $l['avise'] }} no avise-me desde {{ $l['avise_desde'] }}</span>@endif
                             </td>
                             <td class="text-center"><span class="badge bg-{{ $corCurva[$l['curva']] }}">{{ $l['curva'] }}</span></td>
