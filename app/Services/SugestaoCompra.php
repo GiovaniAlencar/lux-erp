@@ -220,7 +220,7 @@ class SugestaoCompra
         if (!$ids) {
             return $out;
         }
-        $nomes = DB::table('fornecedores')->where('empresa_id', $empresaId)->pluck('razao_social', 'id')->all();
+        $nomes = \App\Models\Fornecedor::where('empresa_id', $empresaId)->pluck('razao_social', 'id')->all(); // tabela é "fornecedors"
         $add = function ($pid, $forn, $preco, $moeda, $data) use (&$out) {
             $forn = trim((string) $forn) ?: 'Sem fornecedor';
             if (!isset($out[$pid][$forn]) || $out[$pid][$forn]['data'] < $data) {
