@@ -1,7 +1,7 @@
 @extends('default.layout', ['title' => 'Sugestão de compra'])
 @section('content')
 @php
-    $n = fn ($v, $d = 0) => rtrim(rtrim(number_format((float) $v, $d, ',', '.'), '0'), ',') ?: '0';
+    $n = fn ($v, $d = 0) => $d > 0 ? rtrim(rtrim(number_format((float) $v, $d, ',', '.'), '0'), ',') : number_format((float) $v, 0, ',', '.'); // só tira zeros depois da vírgula
     $corCurva = ['A' => 'danger', 'B' => 'warning', 'C' => 'secondary'];
 @endphp
 <div class="page-content">
