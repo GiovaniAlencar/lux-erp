@@ -124,7 +124,17 @@ class SugestaoCompra
                 $caminho[(int) $r->produto_id] = (float) $r->q;
             }
         }
-        $ids = array_unique(array_merge(array_keys($venda), array_keys(array_filter($estoque, fn ($q) => $q > 0)), array_keys($caminho)));
+        // "Avise-me" do site: clientes esperando o produto voltar (ainda não avisados)
+        $avise = [];
+        if (Schema::hasTable('ecommerce_avisos_reposicao')) {
+            foreach (DB::table('ecommerce_avisos_reposicao as a')->join('produtos as p', 'p.id', '=', 'a.produto_id')
+                ->where('p.empresa_id', $empresaId)->whereNull('a.avisado_em')
+                ->groupBy('a.produto_id')
+                ->get(['a.produto_id', DB::raw('COUNT(*) as n'), DB::raw('MIN(a.created_at) as desde')]) as $r) {
+                $avise[(int) $r->produto_id] = ['n' => (int) $r->n, 'desde' => $r->desde];
+            }
+        }
+        $ids = array_unique(array_merge(array_keys($venda), array_keys(array_filter($estoque, fn ($q) => $q > 0)), array_keys($caminho), array_keys($avise)));
         if (!$ids) {
             return ['linhas' => [], 'ref' => $ref->format('Y-m-d'), 'cfg' => $cfg, 'simulando' => $simulando];
         }
@@ -195,6 +205,12 @@ class SugestaoCompra
             $alvoDias = $cfg['prazo'] + $cfg['folga'][$cv];
             $sug = max(0, (int) ceil($ritmoUsado * $alvoDias - $est - $cam - 0.0001));
             $sugPico = max(0, (int) ceil($rRec * $alvoDias - $est - $cam - 0.0001));
+            // quem tem cliente no avise-me: compra pelo menos o suficiente para atender quem está esperando
+            $nAvise = $avise[$pid]['n'] ?? 0;
+            if ($nAvise > 0) {
+                $sug = max($sug, (int) ceil($nAvise - $est - $cam));
+                $sugPico = max($sugPico, $sug);
+            }
             $diasAcaba = $ritmoUsado > 0 ? $est / $ritmoUsado : null;
             $alerta = $cfg['alerta'][$cv] > 0 && $diasAcaba !== null && $diasAcaba < $cfg['alerta'][$cv];
             $linhas[] = [
@@ -208,6 +224,8 @@ class SugestaoCompra
                 'cobertura' => $ritmoUsado > 0 ? round(($est + $cam) / $ritmoUsado, 1) : null,
                 'alvo_dias' => $alvoDias, 'sugestao' => $sug, 'sugestao_pico' => $sugPico, 'alerta' => $alerta,
                 'custo' => (float) $p->valor_compra,
+                'avise' => $avise[$pid]['n'] ?? 0,
+                'avise_desde' => isset($avise[$pid]) ? Carbon::parse($avise[$pid]['desde'])->format('d/m') : null,
             ];
         }
         return ['linhas' => $linhas, 'ref' => $refS, 'cfg' => $cfg, 'simulando' => $simulando];
