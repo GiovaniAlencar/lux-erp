@@ -71,7 +71,7 @@ class DFeService{
 
 			if ($cStat === '656') {
 				// a SEFAZ informa o ultNSU correto mesmo na rejeição: guarda para a próxima consulta
-				$this->salvarControle(max($ultNSU, $respUlt), time() + 3660);
+				$this->salvarControle(max($ultNSU, $respUlt), time() + 3660, true);
 				return [
 					"erro" => 1,
 					"message" => "A SEFAZ bloqueou novas consultas por 1 hora (consumo indevido). Tente de novo a partir das "
@@ -142,13 +142,31 @@ class DFeService{
 		return is_file($f) ? (json_decode((string) file_get_contents($f), true) ?: []) : [];
 	}
 
-	private function salvarControle(int $ultNSU, ?int $proxima): void
+	private function salvarControle(int $ultNSU, ?int $proxima, bool $bloqueio = false): void
 	{
+		$ant = $this->lerControle();
 		@file_put_contents($this->arquivoControle(), json_encode([
 			'ult_nsu' => $ultNSU,
 			'proxima' => $proxima,
+			// só o 656 bloqueia também o download; o intervalo normal de 1 hora vale só para a consulta
+			'bloqueio_ate' => $bloqueio ? $proxima : (($ant['bloqueio_ate'] ?? 0) > time() ? $ant['bloqueio_ate'] : null),
 			'atualizado_em' => date('Y-m-d H:i:s'),
 		]));
+	}
+
+	private function marcarBloqueio(): void
+	{
+		$c = $this->lerControle();
+		$ate = time() + 3660;
+		$this->salvarControle((int) ($c['ult_nsu'] ?? 0), max($ate, (int) ($c['proxima'] ?? 0)), true);
+	}
+
+	/** Resposta no formato da SEFAZ, para as telas mostrarem "Documento não retornado. [656] ..." sem chamar a SEFAZ. */
+	private function respostaBloqueio(int $ate): string
+	{
+		return '<retDistDFeInt xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.01"><tpAmb>1</tpAmb><verAplic>LUX</verAplic>'
+			. '<cStat>656</cStat><xMotivo>SEFAZ bloqueou a distribuicao de notas por 1 hora (consumo indevido). Download liberado a partir das '
+			. date('H:i', $ate) . '</xMotivo><dhResp>' . date('c') . '</dhResp><ultNSU>0</ultNSU><maxNSU>0</maxNSU></retDistDFeInt>';
 	}
 
 	public function consulta($data_inicial, $data_final){
@@ -255,10 +273,20 @@ class DFeService{
 
 	public function download($chave){
 		try {
+			// o download usa o mesmo serviço da consulta (Distribuição DF-e): durante o bloqueio de 1 hora
+			// nem chama a SEFAZ, porque cada tentativa conta como "consumo indevido" e pode renovar o bloqueio
+			$controle = $this->lerControle();
+			if (!empty($controle['bloqueio_ate']) && time() < $controle['bloqueio_ate']) {
+				return $this->respostaBloqueio((int) $controle['bloqueio_ate']);
+			}
 
 			$this->tools->setEnvironment(1);
 			
 			$response = $this->tools->sefazDownload($chave);
+			if (strpos((string) $response, '<cStat>656</cStat>') !== false) {
+				$this->marcarBloqueio();
+				return $this->respostaBloqueio(time() + 3660);
+			}
 			return $response;
 
 		} catch (\Exception $e) {

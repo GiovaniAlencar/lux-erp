@@ -284,6 +284,15 @@ class NotaFiscalEmissor
         $texto = $this->textoErro($res['error'] ?? 'Erro desconhecido');
         $cStat = $this->cStatDoErro($res['error'] ?? null);
 
+        // 539 = já existe NF-e autorizada com esta série/número, mas com outra chave
+        // (ex.: a 1ª transmissão foi autorizada e a resposta se perdeu; ao reenviar, o XML ganha outro código e outra chave)
+        if ($cStat === '539' && preg_match('/chNFe:?\s*(\d{44})/', $texto, $m)) {
+            $r539 = $this->tratarDuplicidade($nota, $config, $m[1], $assinado, $texto);
+            if ($r539) {
+                return $r539;
+            }
+        }
+
         // 103/105 = lote ainda em processamento; 204/539 = duplicidade (pode já ter sido autorizada)
         if (in_array($cStat, ['103', '105', '204', '539'], true) || stripos($texto, 'processamento') !== false) {
             $nota->status = 'rascunho';
@@ -321,6 +330,19 @@ class NotaFiscalEmissor
 
         $cStat = (string) ($arr['cStat'] ?? '');
         $motivo = '[' . $cStat . '] ' . ($arr['xMotivo'] ?? '');
+
+        // 613 = a SEFAZ tem esta série/número com outra chave (1ª transmissão autorizada, resposta perdida).
+        // Se o XML daquela chave é desta mesma nota, passa a usar a chave certa e consulta de novo.
+        if ($cStat === '613' && preg_match('/(\d{44})/', (string) ($arr['xMotivo'] ?? ''), $m) && $m[1] !== $nota->chave) {
+            $orig = $this->lerAssinado($m[1]);
+            $atual = $this->lerAssinado($nota->chave);
+            if ($orig && $atual && !$this->donoDaChave($nota, $m[1]) && $this->mesmaOperacao($orig, $atual)) {
+                $nota->chave = $m[1];
+                $nota->numero = (int) substr($m[1], 25, 9);
+                $nota->save();
+                return $this->consultar($nota);
+            }
+        }
 
         if (in_array($cStat, ['100', '150'], true) && $nota->status !== 'autorizada') {
             $assinado = $this->lerAssinado($nota->chave);
@@ -488,6 +510,82 @@ class NotaFiscalEmissor
             'CSC' => $config->csc,
             'CSCid' => $config->csc_id,
         ], $config);
+    }
+
+    /**
+     * Rejeição 539: descobre de quem é a chave que já está autorizada.
+     * - XML guardado por esta tela com o mesmo destinatário e valor → é esta mesma nota: adota a chave e consulta.
+     * - Chave registrada em outra nota/venda/remessa → o número já foi usado: avança a numeração.
+     * - Senão → não dá para saber; orienta a conferir antes de mexer.
+     */
+    private function tratarDuplicidade(NotaFiscal $nota, ConfigNota $config, string $chaveAut, string $assinadoAgora, string $texto): ?array
+    {
+        $numero = (int) substr($chaveAut, 25, 9);
+        $orig = $this->lerAssinado($chaveAut);
+        $dono = $this->donoDaChave($nota, $chaveAut);
+
+        if (!$dono && $orig && $this->mesmaOperacao($orig, $assinadoAgora)) {
+            $nota->chave = $chaveAut;
+            $nota->numero = $numero;
+            $nota->save();
+            $c = $this->consultar($nota);
+            if ($c['ok']) {
+                return ['ok' => true, 'msg' => 'A primeira transmissão desta nota já tinha sido autorizada (a resposta da SEFAZ se perdeu). ' . $c['msg']];
+            }
+            return ['ok' => false, 'msg' => 'A NF-e ' . $numero . ' desta nota já existe na SEFAZ, mas a consulta falhou: ' . $c['msg'] . ' Tente "Consultar situação na SEFAZ".'];
+        }
+
+        if ($dono) {
+            $config->ultimo_numero_nfe = max((int) $config->ultimo_numero_nfe, $numero);
+            $config->save();
+            $nota->status = 'rascunho';
+            $nota->chave = null;
+            $nota->ultimo_retorno = 'O número ' . $numero . ' já foi usado por ' . $dono . '. Avancei a numeração: transmita de novo que sai com o próximo número.';
+            $nota->save();
+            return ['ok' => false, 'msg' => $nota->ultimo_retorno];
+        }
+
+        $nota->status = 'rascunho';
+        $nota->chave = null;
+        $nota->ultimo_retorno = $texto . ' — o número ' . $numero . ' já está autorizado na SEFAZ e não achei de qual nota é. '
+            . 'Consulte a chave ' . $chaveAut . ' no portal da NF-e: se for desta venda, não transmita de novo; se for de outra, '
+            . 'ajuste o "último número da NF-e" para ' . $numero . ' na configuração do emitente e transmita.';
+        $nota->save();
+        return ['ok' => false, 'msg' => $nota->ultimo_retorno];
+    }
+
+    /** Procura a chave nas outras tabelas que emitem NF-e com a mesma numeração. */
+    private function donoDaChave(NotaFiscal $nota, string $chave): ?string
+    {
+        $n = NotaFiscal::where('empresa_id', $nota->empresa_id)->where('chave', $chave)->where('id', '!=', $nota->id)->first();
+        if ($n) {
+            return 'outra nota desta tela (#' . $n->id . ')';
+        }
+        foreach (['vendas' => 'a venda', 'remessa_nves' => 'a remessa', 'compras' => 'a nota de entrada', 'devolucaos' => 'a devolução'] as $tab => $nome) {
+            foreach (['chave', 'chave_gerada'] as $col) {
+                if (\Illuminate\Support\Facades\Schema::hasColumn($tab, $col)) {
+                    $id = DB::table($tab)->where($col, $chave)->value('id');
+                    if ($id) {
+                        return $nome . ' #' . $id;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Mesmo destinatário, mesmo valor total e mesmo número nos dois XMLs. */
+    private function mesmaOperacao(string $a, string $b): bool
+    {
+        $pega = function (string $x) {
+            preg_match('/<dest>.*?<(?:CNPJ|CPF)>(\d+)</s', $x, $d);
+            preg_match('/<vNF>([\d.]+)</', $x, $v);
+            preg_match('/<nNF>(\d+)</', $x, $n);
+            return [$d[1] ?? '', (float) ($v[1] ?? 0), $n[1] ?? ''];
+        };
+        [$da, $va, $na] = $pega($a);
+        [$db, $vb, $nb] = $pega($b);
+        return $da !== '' && $da === $db && abs($va - $vb) < 0.01 && $na === $nb;
     }
 
     private function salvarAssinado(string $chave, string $xml): void
