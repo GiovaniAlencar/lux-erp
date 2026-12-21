@@ -16,8 +16,16 @@
             <li class="nav-item"><a class="nav-link {{ $aba === 'elegiveis' ? 'active' : '' }}" href="{{ route('crm.fila', ['aba' => 'elegiveis']) }}">Elegíveis</a></li>
             <li class="nav-item"><a class="nav-link {{ $aba === 'fora' ? 'active' : '' }}" href="{{ route('crm.fila', ['aba' => 'fora']) }}">Fora das regras</a></li>
         </ul>
-        <form method="post" action="{{ route('crm.fila.gerar') }}" onsubmit="return confirm('Montar a fila agora com até {{ $cfg['limite_diario'] }} contato(s) por dia?');">
-            @csrf <button class="btn btn-primary btn-sm"><i class="bx bx-list-plus"></i> Montar fila do dia</button>
+        <form method="post" action="{{ route('crm.fila.gerar') }}" class="d-flex flex-wrap gap-1 align-items-center" onsubmit="return confirm('Montar a fila com até ' + this.quantidade.value + ' contato(s) de ' + this.campanha.options[this.campanha.selectedIndex].text + '?');">
+            @csrf
+            <select name="campanha" class="form-select form-select-sm" style="width:auto" title="Para qual público">
+                <option value="">Todos (pela ordem: reposição primeiro) · {{ $porPublico->sum() }}</option>
+                @foreach($camps as $c)
+                    <option value="{{ $c->chave }}">{{ $c->nome }} · {{ $porPublico[$c->chave] ?? 0 }}{{ $c->ativa ? '' : ' (desligada no automático)' }}</option>
+                @endforeach
+            </select>
+            <input type="number" name="quantidade" class="form-control form-control-sm" style="width:80px" min="1" max="500" value="{{ max(1, $cfg['limite_diario'] - $naFila) }}" title="Quantos contatos entram agora">
+            <button class="btn btn-primary btn-sm"><i class="bx bx-list-plus"></i> Montar fila</button>
         </form>
     </div>
 

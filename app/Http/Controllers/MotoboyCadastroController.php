@@ -40,7 +40,9 @@ class MotoboyCadastroController extends Controller
         $abertos = EntregadorAcerto::with('motoboy')->where('empresa_id', $emp)->where('status', 'aberto')->orderBy('vencimento')->get();
         $rotasLivres = AcertoMotoboy::rotasLivres($emp);
         $pagos = EntregadorAcerto::with('motoboy')->where('empresa_id', $emp)->where('status', 'pago')->orderByDesc('pago_em')->limit(30)->get();
-        return view('entregadores.index', compact('motoboys', 'abertos', 'pagos', 'rotasLivres'));
+        $saldos = $motoboys->mapWithKeys(fn ($mb) => [$mb->id => AcertoMotoboy::saldo($emp, (int) $mb->id)]);
+        $restantes = $abertos->mapWithKeys(fn ($a) => [$a->id => AcertoMotoboy::restante($a)]);
+        return view('entregadores.index', compact('motoboys', 'abertos', 'pagos', 'rotasLivres', 'saldos', 'restantes'));
     }
 
     public function salvar(Request $request)
@@ -127,7 +129,16 @@ class MotoboyCadastroController extends Controller
         $contas = FinConta::daEmpresa($request->empresa_id);
         $titulos = \App\Models\ContaPagar::whereIn('id', array_filter([$a->conta_fretes_id, $a->conta_extras_id]))->get()->keyBy('id');
         $rotasLivres = $a->status === 'aberto' ? AcertoMotoboy::rotasLivres((int) $request->empresa_id) : collect();
-        return view('entregadores.acerto', compact('a', 'contas', 'titulos', 'rotasLivres'));
+        $partes = AcertoMotoboy::pagamentosAtivo();
+        $pagamentos = $partes ? DB::table('entregador_acerto_pagamentos as p')->leftJoin('fin_contas as c', 'c.id', '=', 'p.fin_conta_id')
+            ->leftJoin('produtos as pr', 'pr.id', '=', 'p.produto_id')
+            ->where('p.acerto_id', $a->id)->orderBy('p.id')->get(['p.*', 'c.nome as conta_nome', 'pr.nome as produto_nome']) : collect();
+        $saldoMotoboy = AcertoMotoboy::saldo((int) $request->empresa_id, (int) $a->entregador_id);
+        $restante = $a->status === 'aberto' ? AcertoMotoboy::restante($a) : 0.0;
+        $produtos = ($partes && $a->status === 'aberto') ? DB::table('produtos')->where('empresa_id', $request->empresa_id)
+            ->when(\Illuminate\Support\Facades\Schema::hasColumn('produtos', 'inativo'), fn ($q) => $q->where(fn ($w) => $w->whereNull('inativo')->orWhere('inativo', 0)))
+            ->orderBy('nome')->get(['id', 'nome', 'valor_venda']) : collect();
+        return view('entregadores.acerto', compact('a', 'contas', 'titulos', 'rotasLivres', 'partes', 'pagamentos', 'saldoMotoboy', 'restante', 'produtos'));
     }
 
     /** Extras do motoboy por entrega (2ª caixa, entrega que deu errado…). */
@@ -159,16 +170,70 @@ class MotoboyCadastroController extends Controller
     {
         $this->exigir();
         $this->exigeAdm();
-        $request->validate(['fin_conta_id' => 'required|integer', 'data' => 'required|date', 'forma' => 'nullable|string|max:30']);
         $a = EntregadorAcerto::where('empresa_id', $request->empresa_id)->findOrFail((int) $id);
-        $conta = FinConta::where('empresa_id', $request->empresa_id)->findOrFail((int) $request->fin_conta_id);
-        try {
-            $a = AcertoMotoboy::pagar($a, $conta, $request->data, $request->forma ?: null);
-        } catch (\Throwable $e) {
-            return back()->with('flash_erro', 'Não foi possível pagar: ' . $e->getMessage());
+        $emp = (int) $request->empresa_id;
+
+        // forma antiga (uma conta, valor total) continua funcionando enquanto o SQL 42 não roda
+        if (!AcertoMotoboy::pagamentosAtivo()) {
+            $request->validate(['fin_conta_id' => 'required|integer', 'data' => 'required|date', 'forma' => 'nullable|string|max:30']);
+            $conta = FinConta::where('empresa_id', $emp)->findOrFail((int) $request->fin_conta_id);
+            try {
+                $a = AcertoMotoboy::pagar($a, $conta, $request->data, $request->forma ?: null);
+            } catch (\Throwable $e) {
+                return back()->with('flash_erro', 'Não foi possível pagar: ' . $e->getMessage());
+            }
+            return back()->with('flash_sucesso', $a->status === 'pago'
+                ? 'Acerto pago: R$ ' . __moeda($a->total()) . ' saiu de ' . $conta->nome . '. As rotas ficaram marcadas como pagas ao motoboy.'
+                : 'Pagamento lançado.');
         }
-        return back()->with('flash_sucesso', $a->status === 'pago'
-            ? 'Acerto pago: R$ ' . __moeda($a->total()) . ' saiu de ' . $conta->nome . '. As rotas ficaram marcadas como pagas ao motoboy.'
-            : 'Pagamento lançado.');
+
+        $request->validate(['data' => 'required|date', 'pag' => 'nullable|array', 'desc' => 'nullable|array', 'usar_saldo' => 'nullable|string']);
+        $contas = [];
+        foreach ((array) $request->input('pag', []) as $l) {
+            $v = Financeiro::valorBr($l['valor'] ?? '');
+            if ($v <= 0) {
+                continue;
+            }
+            $conta = FinConta::where('empresa_id', $emp)->find((int) ($l['conta'] ?? 0));
+            if (!$conta) {
+                return back()->withInput()->with('flash_erro', 'Escolha de qual conta saiu cada pagamento.');
+            }
+            $contas[] = ['conta' => $conta, 'forma' => mb_substr((string) ($l['forma'] ?? ''), 0, 30) ?: null, 'valor' => $v];
+        }
+        $descontos = [];
+        foreach ((array) $request->input('desc', []) as $l) {
+            $v = Financeiro::valorBr($l['valor'] ?? '');
+            if ($v <= 0) {
+                continue;
+            }
+            $descontos[] = ['descricao' => $l['descricao'] ?? '', 'valor' => $v,
+                'produto_id' => (int) ($l['produto_id'] ?? 0) ?: null, 'quantidade' => Financeiro::valorBr($l['quantidade'] ?? '1') ?: 1];
+        }
+        $usarSaldo = Financeiro::valorBr($request->input('usar_saldo', ''));
+        $antes = AcertoMotoboy::saldo($emp, (int) $a->entregador_id);
+        try {
+            $a = AcertoMotoboy::registrarPagamento($a, (string) $request->data, $usarSaldo, $descontos, $contas);
+        } catch (\Throwable $e) {
+            return back()->withInput()->with('flash_erro', 'Não foi possível registrar: ' . $e->getMessage());
+        }
+        $depois = AcertoMotoboy::saldo($emp, (int) $a->entregador_id);
+        $msg = $a->status === 'pago' ? 'Acerto quitado. As rotas ficaram marcadas como pagas ao motoboy.' : 'Pagamento registrado. Falta R$ ' . __moeda(AcertoMotoboy::restante($a)) . '.';
+        if ($depois > $antes + 0.004) {
+            $msg .= ' Ficou R$ ' . __moeda($depois - $antes) . ' de saldo para abater no próximo acerto.';
+        }
+        return back()->with('flash_sucesso', $msg);
+    }
+
+    public function desfazerPagamento(Request $request, $id, $pagamentoId)
+    {
+        $this->exigir();
+        $this->exigeAdm();
+        $a = EntregadorAcerto::where('empresa_id', $request->empresa_id)->findOrFail((int) $id);
+        try {
+            AcertoMotoboy::desfazerPagamento($a, (int) $pagamentoId);
+        } catch (\Throwable $e) {
+            return back()->with('flash_erro', 'Não foi possível desfazer: ' . $e->getMessage());
+        }
+        return back()->with('flash_sucesso', 'Pagamento desfeito: lançamentos estornados' . ' e o acerto voltou a mostrar o que falta.');
     }
 }

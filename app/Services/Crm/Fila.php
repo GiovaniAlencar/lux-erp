@@ -29,17 +29,20 @@ class Fila
      * Candidatos de todas as campanhas por última compra, já filtrados pelas regras gerais.
      * Retorna lista ordenada por campanha (ordem) e, dentro dela, pela última compra mais antiga.
      */
-    public static function elegiveis(int $empresaId, ?string $somenteCampanha = null): array
+    public static function elegiveis(int $empresaId, ?string $somenteCampanha = null, bool $incluirInativas = false): array
     {
-        $interessados = (!$somenteCampanha || $somenteCampanha === 'interessado') ? self::elegiveisInteressados($empresaId) : [];
-        return array_merge(self::elegiveisPorCompra($empresaId, $somenteCampanha), $interessados);
+        // escolher a campanha à mão vale mesmo que ela esteja desligada para a fila automática
+        $incluirInativas = $incluirInativas || $somenteCampanha !== null;
+        $interessados = (!$somenteCampanha || $somenteCampanha === 'interessado') ? self::elegiveisInteressados($empresaId, $incluirInativas) : [];
+        $porCompra = $somenteCampanha === 'interessado' ? [] : self::elegiveisPorCompra($empresaId, $somenteCampanha, $incluirInativas);
+        return array_merge($porCompra, $interessados);
     }
 
     /** Candidatos por última compra (reposição, esfriando, inativo). */
-    private static function elegiveisPorCompra(int $empresaId, ?string $somenteCampanha = null): array
+    private static function elegiveisPorCompra(int $empresaId, ?string $somenteCampanha = null, bool $incluirInativas = false): array
     {
         $cfg = Crm::config($empresaId);
-        $camps = Crm::campanhas($empresaId)->filter(fn ($c) => $c->chave !== 'interessado' && $c->ativa);
+        $camps = Crm::campanhas($empresaId)->filter(fn ($c) => $c->chave !== 'interessado' && ($c->ativa || $incluirInativas));
         if ($somenteCampanha) {
             $camps = $camps->where('chave', $somenteCampanha);
         }
@@ -117,10 +120,10 @@ class Fila
      * Quem conversou na central e não comprou (oportunidades classificadas pelo atendente).
      * Entra na campanha "interessado" depois de X horas da classificação (dias_min = horas), se ainda não comprou.
      */
-    public static function elegiveisInteressados(int $empresaId): array
+    public static function elegiveisInteressados(int $empresaId, bool $incluirInativa = false): array
     {
         $camp = Crm::campanhas($empresaId)->get('interessado');
-        if (!$camp || !$camp->ativa) {
+        if (!$camp || (!$camp->ativa && !$incluirInativa)) {
             return [];
         }
         $cfg = Crm::config($empresaId);
@@ -218,7 +221,7 @@ class Fila
      * Monta a fila: cria o ciclo e a 1ª tentativa de quem é elegível, até a capacidade do dia
      * (limite diário − o que já está aguardando/pendente). Retorna quantos entraram.
      */
-    public static function gerar(int $empresaId, ?int $usuarioId = null, ?int $maximo = null): int
+    public static function gerar(int $empresaId, ?int $usuarioId = null, ?int $maximo = null, ?string $campanha = null): int
     {
         $cfg = Crm::config($empresaId);
         $camps = Crm::campanhas($empresaId);
@@ -228,7 +231,7 @@ class Fila
             return 0;
         }
         $n = 0;
-        foreach (self::elegiveis($empresaId) as $e) {
+        foreach (self::elegiveis($empresaId, $campanha) as $e) {
             if ($n >= $capacidade) {
                 break;
             }

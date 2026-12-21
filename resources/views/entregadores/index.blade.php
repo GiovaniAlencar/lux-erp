@@ -22,7 +22,8 @@
                     <a href="{{ route('entregadores.acerto', $a->id) }}" class="d-flex justify-content-between align-items-center border-top py-2 text-decoration-none text-body">
                         <span><b>{{ optional($a->motoboy)->nome }}</b> <span class="badge bg-light text-dark border">{{ $a->tipo === 'diario' ? 'avulso' : 'semanal' }}</span>
                             <div class="small text-muted">{{ $a->periodoTexto() }} · vence {{ $a->vencimento->format('d/m/Y') }}{{ $a->vencimento->isPast() && !$a->vencimento->isToday() ? ' (vencido)' : '' }}</div></span>
-                        <span class="text-end"><b>{{ $m($a->total()) }}</b><div class="small text-muted">fretes {{ $m($a->valor_fretes) }}{{ $a->valor_extras > 0 ? ' + extras ' . $m($a->valor_extras) : '' }}</div></span>
+                        <span class="text-end"><b>{{ $m($a->total()) }}</b><div class="small text-muted">fretes {{ $m($a->valor_fretes) }}{{ $a->valor_extras > 0 ? ' + extras ' . $m($a->valor_extras) : '' }}</div>
+                            @if(($restantes[$a->id] ?? $a->total()) + 0.004 < $a->total())<div class="small text-warning fw-semibold">pago em parte · falta {{ $m($restantes[$a->id]) }}</div>@endif</span>
                     </a>
                 @empty
                     <p class="text-muted small mb-0">Nada a pagar aos motoboys.</p>
@@ -53,6 +54,7 @@
                             <button class="btn btn-sm btn-outline-secondary" title="Salvar"><i class="bx bx-save"></i></button>
                         </div>
                         <div class="col-12"><input name="telefone" class="form-control form-control-sm" value="{{ $mb->telefone }}" placeholder="Telefone (opcional)"></div>
+                        @if(abs($saldos[$mb->id] ?? 0) > 0.004)<div class="col-12 small {{ $saldos[$mb->id] > 0 ? 'text-success' : 'text-danger' }}">Saldo a abater no próximo acerto: <b>{{ $m($saldos[$mb->id]) }}</b></div>@endif
                     </form>
                 @endforeach
                 <form method="post" action="{{ route('entregadores.salvar') }}" class="row g-1 align-items-center border-top pt-2 mt-1">

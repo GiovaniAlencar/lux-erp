@@ -261,6 +261,224 @@ class AcertoMotoboy
         });
     }
 
+    // ======================= pagamento em partes, desconto e saldo (SQL 42) =======================
+
+    public const CONTA_SALDO = 'Saldo dos motoboys (acertos)';
+
+    public static function pagamentosAtivo(): bool
+    {
+        static $ok = null;
+        return $ok ??= Schema::hasTable('entregador_acerto_pagamentos') && Schema::hasTable('entregador_saldo_movimentos');
+    }
+
+    /** Conta financeira (inativa) onde fica o saldo que os motoboys têm a abater. */
+    public static function contaSaldo(int $empresaId): \App\Models\FinConta
+    {
+        return \App\Models\FinConta::firstOrCreate(
+            ['empresa_id' => $empresaId, 'nome' => self::CONTA_SALDO],
+            ['tipo' => 'outro', 'saldo_inicial' => 0, 'padrao' => 0, 'ativo' => 0]
+        );
+    }
+
+    /** Saldo do motoboy a abater no próximo acerto (positivo = já recebeu adiantado / levou mercadoria). */
+    public static function saldo(int $empresaId, int $entregadorId): float
+    {
+        if (!self::pagamentosAtivo()) {
+            return 0.0;
+        }
+        return round((float) DB::table('entregador_saldo_movimentos')->where('empresa_id', $empresaId)->where('entregador_id', $entregadorId)
+            ->selectRaw("COALESCE(SUM(CASE WHEN tipo = 'credito' THEN valor ELSE -valor END), 0) s")->value('s'), 2);
+    }
+
+    /** Quanto ainda falta pagar no acerto (soma do que falta nas duas contas a pagar). */
+    public static function restante(EntregadorAcerto $a): float
+    {
+        $falta = 0.0;
+        foreach (array_filter([$a->conta_fretes_id, $a->conta_extras_id]) as $id) {
+            if ($t = ContaPagar::find($id)) {
+                $falta += Financeiro::restante($t);
+            }
+        }
+        return round($falta, 2);
+    }
+
+    /**
+     * Registra o pagamento do acerto em partes, numa vez só:
+     *   $usarSaldo  — quanto do saldo do motoboy abater;
+     *   $descontos  — [['descricao', 'valor', 'produto_id'?, 'quantidade'?]] o que o motoboy levou (sem venda);
+     *   $contas     — [['conta' => FinConta, 'forma', 'valor']] PIX, dinheiro… (pode passar do total: vira saldo).
+     * Ordem: saldo → descontos → dinheiro. O que sobrar depois de quitar vira saldo do motoboy.
+     */
+    public static function registrarPagamento(EntregadorAcerto $a, string $data, float $usarSaldo, array $descontos, array $contas): EntregadorAcerto
+    {
+        if (!self::pagamentosAtivo()) {
+            throw new \InvalidArgumentException('Rode o SQL 42 (pagamentos do acerto) para pagar em partes.');
+        }
+        return DB::transaction(function () use ($a, $data, $usarSaldo, $descontos, $contas) {
+            $a = self::recalcular(EntregadorAcerto::whereKey($a->id)->lockForUpdate()->firstOrFail());
+            if ($a->status === 'pago') {
+                throw new \InvalidArgumentException('Este acerto já está pago.');
+            }
+            $emp = (int) $a->empresa_id;
+            $mbId = (int) $a->entregador_id;
+            $nome = optional($a->motoboy)->nome ?: 'Motoboy';
+            $comp = self::contaSaldo($emp);
+            $uid = get_id_user() ?: null;
+            $ref = 'acerto #' . $a->id . ' · ' . $nome;
+
+            // paga as contas a pagar do acerto (fretes primeiro, depois extras); devolve [sobra, ids dos lançamentos]
+            $quitar = function (float $valor, \App\Models\FinConta $conta, ?string $forma) use ($a, $data) {
+                $ids = [];
+                foreach (array_filter([$a->conta_fretes_id, $a->conta_extras_id]) as $tid) {
+                    if ($valor <= 0.004) {
+                        break;
+                    }
+                    $t = ContaPagar::find($tid);
+                    $falta = $t ? Financeiro::restante($t) : 0;
+                    if ($falta <= 0) {
+                        continue;
+                    }
+                    $v = round(min($valor, $falta), 2);
+                    $ids[] = Financeiro::pagar($t, $v, $data, $conta, ['forma_pagamento' => $forma])->id;
+                    $valor = round($valor - $v, 2);
+                }
+                return [max(0, $valor), $ids];
+            };
+            $linha = fn (array $d) => DB::table('entregador_acerto_pagamentos')->insertGetId($d + [
+                'empresa_id' => $emp, 'acerto_id' => $a->id, 'data' => $data, 'usuario_id' => $uid, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $saldoMov = fn (string $tipo, float $v, string $desc, int $pagId) => DB::table('entregador_saldo_movimentos')->insert([
+                'empresa_id' => $emp, 'entregador_id' => $mbId, 'acerto_id' => $a->id, 'pagamento_id' => $pagId,
+                'tipo' => $tipo, 'valor' => round($v, 2), 'descricao' => mb_substr($desc, 0, 255), 'usuario_id' => $uid, 'created_at' => now(),
+            ]);
+            $total = 0.0;
+
+            // 1) saldo do motoboy
+            $usarSaldo = round(min($usarSaldo, self::saldo($emp, $mbId), self::restante($a)), 2);
+            if ($usarSaldo > 0) {
+                [, $ids] = $quitar($usarSaldo, $comp, 'Saldo do motoboy');
+                $pid = $linha(['tipo' => 'saldo', 'fin_conta_id' => $comp->id, 'forma' => 'Saldo', 'valor' => $usarSaldo, 'movimentos' => json_encode($ids)]);
+                $saldoMov('debito', $usarSaldo, 'Abatido no ' . $ref, $pid);
+                $total += $usarSaldo;
+            }
+
+            // 2) descontos (o motoboy levou mercadoria): entra na conta de saldo e quita o acerto a partir dela
+            foreach ($descontos as $d) {
+                $v = round((float) ($d['valor'] ?? 0), 2);
+                $desc = trim((string) ($d['descricao'] ?? ''));
+                if ($v <= 0) {
+                    continue;
+                }
+                if ($desc === '') {
+                    throw new \InvalidArgumentException('Escreva o que o motoboy levou em cada desconto.');
+                }
+                $ent = \App\Models\FinMovimento::create([
+                    'empresa_id' => $emp, 'conta_id' => $comp->id, 'tipo' => 'entrada', 'valor' => $v, 'data' => $data,
+                    'descricao' => mb_substr('Desconto no ' . $ref . ': ' . $desc, 0, 255), 'origem' => 'acerto_motoboy', 'usuario_id' => $uid,
+                ]);
+                [$sobra, $ids] = $quitar($v, $comp, 'Desconto');
+                $prodId = (int) ($d['produto_id'] ?? 0) ?: null;
+                $qtd = $prodId ? max(0, (float) ($d['quantidade'] ?? 1)) : null;
+                $pid = $linha(['tipo' => 'desconto', 'fin_conta_id' => $comp->id, 'forma' => 'Desconto', 'valor' => $v, 'excedente' => $sobra,
+                    'descricao' => mb_substr($desc, 0, 255), 'produto_id' => $prodId, 'quantidade' => $qtd, 'movimentos' => json_encode(array_merge([$ent->id], $ids))]);
+                if ($sobra > 0) {
+                    $saldoMov('credito', $sobra, 'Desconto maior que o ' . $ref . ' (' . $desc . ')', $pid);
+                }
+                if ($prodId && $qtd > 0) {
+                    self::moverEstoque($emp, $prodId, -$qtd, 'Levado pelo motoboy ' . $nome . ' (' . $ref . ')', $pid);
+                }
+                $total += $v;
+            }
+
+            // 3) dinheiro / PIX: o que passar do acerto vai para a conta de saldo (adiantamento)
+            foreach ($contas as $c) {
+                $v = round((float) ($c['valor'] ?? 0), 2);
+                if ($v <= 0) {
+                    continue;
+                }
+                $conta = $c['conta'];
+                $forma = $c['forma'] ?? null;
+                [$sobra, $ids] = $quitar($v, $conta, $forma);
+                if ($sobra > 0) {
+                    $ids = array_merge($ids, self::transferirSaldo($conta, $comp, $sobra, $data, 'Adiantamento ' . $ref));
+                }
+                $pid = $linha(['tipo' => 'conta', 'fin_conta_id' => $conta->id, 'forma' => $forma, 'valor' => $v, 'excedente' => $sobra, 'movimentos' => json_encode($ids)]);
+                if ($sobra > 0) {
+                    $saldoMov('credito', $sobra, 'Pago a mais no ' . $ref, $pid);
+                }
+                $total += $v;
+            }
+            if ($total <= 0) {
+                throw new \InvalidArgumentException('Informe pelo menos um valor de pagamento.');
+            }
+            return self::verificarPago($a->fresh());
+        });
+    }
+
+    /** Transferência para a conta de saldo, devolvendo os ids dos dois lançamentos. */
+    private static function transferirSaldo(\App\Models\FinConta $de, \App\Models\FinConta $para, float $valor, string $data, string $obs): array
+    {
+        $cod = (string) \Illuminate\Support\Str::uuid();
+        $desc = mb_substr($obs . ' · ' . $de->nome . ' → ' . $para->nome, 0, 255);
+        $ids = [];
+        foreach ([[$de, 'saida'], [$para, 'entrada']] as [$c, $tipo]) {
+            $ids[] = \App\Models\FinMovimento::create([
+                'empresa_id' => $c->empresa_id, 'conta_id' => $c->id, 'tipo' => $tipo, 'valor' => round($valor, 2),
+                'data' => $data, 'descricao' => $desc, 'origem' => 'transferencia', 'transferencia' => $cod, 'usuario_id' => get_id_user(),
+            ])->id;
+        }
+        return $ids;
+    }
+
+    /** Baixa (qtd negativa) ou devolve (positiva) o produto no estoque, com registro em alteracao_estoques. */
+    private static function moverEstoque(int $empresaId, int $produtoId, float $qtd, string $obs, int $pagamentoId): void
+    {
+        $row = \App\Models\Estoque::where('produto_id', $produtoId)->whereNull('filial_id')->first();
+        $antes = $row ? (float) $row->quantidade : 0;
+        $sm = new \App\Helpers\StockMove();
+        $qtd < 0 ? $sm->downStock($produtoId, abs($qtd)) : $sm->pluStock($produtoId, $qtd);
+        $depois = (float) (\App\Models\Estoque::where('produto_id', $produtoId)->whereNull('filial_id')->value('quantidade') ?? 0);
+        \App\Models\AlteracaoEstoque::create([
+            'empresa_id' => $empresaId, 'usuario_id' => get_id_user(), 'produto_id' => $produtoId, 'quantidade' => abs($qtd),
+            'observacao' => mb_substr($obs, 0, 255), 'tipo' => $qtd < 0 ? '0' : '1', 'acao' => 'ajuste_manual',
+            'origem' => 'acerto_motoboy', 'origem_id' => $pagamentoId, 'estoque_anterior' => $antes, 'estoque_novo' => $depois,
+        ]);
+    }
+
+    /** Desfaz uma linha de pagamento: estorna os lançamentos, o saldo e o estoque; o acerto volta a ficar em aberto. */
+    public static function desfazerPagamento(EntregadorAcerto $a, int $pagamentoId): EntregadorAcerto
+    {
+        return DB::transaction(function () use ($a, $pagamentoId) {
+            $p = DB::table('entregador_acerto_pagamentos')->where('acerto_id', $a->id)->where('id', $pagamentoId)->lockForUpdate()->first();
+            if (!$p) {
+                throw new \InvalidArgumentException('Pagamento não encontrado neste acerto.');
+            }
+            // saldo gerado por este pagamento já foi usado em outro acerto? não dá para desfazer sem desfazer aquele antes
+            $gerado = (float) DB::table('entregador_saldo_movimentos')->where('pagamento_id', $p->id)->where('tipo', 'credito')->sum('valor');
+            if ($gerado > 0 && self::saldo((int) $a->empresa_id, (int) $a->entregador_id) + 0.004 < $gerado) {
+                throw new \InvalidArgumentException('O saldo que este pagamento gerou já foi usado em outro acerto. Desfaça aquele pagamento primeiro.');
+            }
+            foreach ((array) json_decode((string) $p->movimentos, true) as $mid) {
+                if ($m = \App\Models\FinMovimento::find((int) $mid)) {
+                    Financeiro::estornar($m); // transferência: apaga os dois lados; pagamento: devolve o valor à conta a pagar
+                }
+            }
+            DB::table('entregador_saldo_movimentos')->where('pagamento_id', $p->id)->delete();
+            if ($p->produto_id && (float) $p->quantidade > 0) {
+                self::moverEstoque((int) $a->empresa_id, (int) $p->produto_id, (float) $p->quantidade, 'Desfeito: desconto do acerto #' . $a->id, (int) $p->id);
+            }
+            DB::table('entregador_acerto_pagamentos')->where('id', $p->id)->delete();
+            $a = EntregadorAcerto::whereKey($a->id)->lockForUpdate()->first();
+            if ($a->status === 'pago') {
+                $a->status = 'aberto';
+                $a->pago_em = null;
+                $a->save();
+                RotaEntrega::where('acerto_id', $a->id)->update(['motoboy_pago' => 0, 'motoboy_pago_em' => null, 'motoboy_pago_usuario_id' => null]);
+            }
+            return self::verificarPago($a);
+        });
+    }
+
     /** Paga o acerto inteiro saindo de uma conta (uma saída por conta a pagar, cada uma com a sua categoria). */
     public static function pagar(EntregadorAcerto $a, \App\Models\FinConta $conta, string $data, ?string $forma = null): EntregadorAcerto
     {

@@ -105,16 +105,28 @@ class CrmController extends Controller
         ];
         $cfg = Crm::config($emp);
         $central = Central::configurada();
-        return view('crm.fila', compact('camps', 'aba', 'envios', 'elegiveis', 'contagem', 'cfg', 'andamento', 'central'));
+        // quantos podem entrar em cada público agora (inclui campanha desligada: na fila manual dá para escolher)
+        $porPublico = collect(Fila::elegiveis($emp, null, true))->whereNull('fora')->countBy('campanha');
+        $naFila = DB::table('crm_envios')->where('empresa_id', $emp)->whereIn('status', ['aguardando_aprovacao', 'pendente', 'processando'])->count();
+        return view('crm.fila', compact('camps', 'aba', 'envios', 'elegiveis', 'contagem', 'cfg', 'andamento', 'central', 'porPublico', 'naFila'));
     }
 
     public function gerar(Request $request)
     {
         $this->exigir();
-        $n = Fila::gerar((int) $request->empresa_id, $this->usuarioId());
+        $emp = (int) $request->empresa_id;
+        $request->validate([
+            'campanha' => 'nullable|in:' . implode(',', array_keys(Crm::CAMPANHAS)),
+            'quantidade' => 'nullable|integer|min:1|max:500',
+        ]);
+        $campanha = $request->filled('campanha') ? (string) $request->campanha : null;
+        // fila montada à mão: a quantidade escolhida vale no lugar do limite do dia
+        $qtd = $request->filled('quantidade') ? (int) $request->quantidade : null;
+        $n = Fila::gerar($emp, $this->usuarioId(), $qtd, $campanha);
+        $nome = $campanha ? (Crm::campanhas($emp)[$campanha]->nome ?? $campanha) : 'todas as campanhas';
         return redirect()->route('crm.fila')->with($n ? 'flash_sucesso' : 'flash_erro', $n
-            ? "{$n} contato(s) entraram na fila. Confira os textos e aprove."
-            : 'Ninguém novo entrou: a fila já está no limite do dia ou não há clientes elegíveis.');
+            ? "{$n} contato(s) de {$nome} entraram na fila. Confira os textos e aprove."
+            : "Ninguém novo entrou ({$nome}): " . ($qtd ? 'não há clientes elegíveis nesse público.' : 'a fila já está no limite do dia ou não há clientes elegíveis.'));
     }
 
     public function aprovar(Request $request)

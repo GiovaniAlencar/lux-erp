@@ -80,7 +80,137 @@
         @endif
     @endif
 
-    @if($aberto && $a->total() > 0)
+    @if($partes && $pagamentos->isNotEmpty())
+    <div class="card mb-3"><div class="card-body">
+        <h6>Pagamentos registrados</h6>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Data</th><th>Como</th><th>Detalhe</th><th class="text-end">Valor</th><th></th></tr></thead>
+            <tbody>
+            @foreach($pagamentos as $p)
+                <tr>
+                    <td class="small">{{ \Carbon\Carbon::parse($p->data)->format('d/m/Y') }}</td>
+                    <td class="small">@if($p->tipo === 'desconto')<span class="badge bg-info text-dark">Desconto</span>@elseif($p->tipo === 'saldo')<span class="badge bg-secondary">Saldo do motoboy</span>@else{{ $p->forma ?: 'Pagamento' }} · {{ $p->conta_nome }}@endif</td>
+                    <td class="small">{{ $p->descricao }}@if($p->produto_nome)<div class="text-muted">{{ rtrim(rtrim(number_format((float) $p->quantidade, 2, ',', ''), '0'), ',') }}× {{ $p->produto_nome }} (saiu do estoque)</div>@endif
+                        @if((float) $p->excedente > 0)<div class="text-success">R$ {{ __moeda($p->excedente) }} virou saldo do motoboy</div>@endif</td>
+                    <td class="text-end fw-semibold">{{ $m($p->valor) }}</td>
+                    <td class="text-end"><form method="post" action="{{ route('entregadores.pagamento.desfazer', [$a->id, $p->id]) }}" onsubmit="return confirm('Desfazer este pagamento? Os lançamentos são estornados{{ $p->produto_id ? ', o produto volta ao estoque' : '' }} e o acerto volta a mostrar o que falta.');">@csrf @method('DELETE')<button class="btn btn-link btn-sm text-danger p-0" title="Desfazer"><i class="bx bx-undo"></i></button></form></td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table></div>
+    </div></div>
+    @endif
+
+    @if($aberto && $a->total() > 0 && $partes)
+    <div class="card"><div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline">
+            <h6>Pagar o acerto</h6>
+            <div class="small">Falta pagar <b class="fs-6">{{ $m($restante) }}</b>@if($saldoMotoboy > 0) · saldo do motoboy <b class="text-success">{{ $m($saldoMotoboy) }}</b>@elseif($saldoMotoboy < 0) · motoboy deve <b class="text-danger">{{ $m(abs($saldoMotoboy)) }}</b>@endif</div>
+        </div>
+        <form method="post" action="{{ route('entregadores.pagar', $a->id) }}" id="form-pagar">
+            @csrf
+            <div class="row g-2 mb-2">
+                <div class="col-md-3"><label class="form-label small mb-0">Data</label><input type="date" name="data" class="form-control" value="{{ old('data', date('Y-m-d')) }}" required></div>
+                @if($saldoMotoboy > 0)
+                <div class="col-md-5"><label class="form-label small mb-0">Abater do saldo do motoboy</label>
+                    <div class="input-group"><span class="input-group-text">R$</span><input name="usar_saldo" inputmode="decimal" class="form-control vl" value="{{ old('usar_saldo', __moeda(min($saldoMotoboy, $restante))) }}"></div>
+                    <div class="form-text">ele tem {{ $m($saldoMotoboy) }} de pagamentos a mais / descontos anteriores</div></div>
+                @endif
+            </div>
+
+            <div class="small fw-semibold mt-2">Pagamentos <span class="text-muted fw-normal">— pode dividir: um pedaço no PIX, outro em dinheiro…</span></div>
+            <div id="linhas-pag">
+                @foreach(old('pag', [['conta' => '', 'forma' => 'PIX', 'valor' => '']]) as $k => $l)
+                <div class="row g-2 mb-1 linha-pag">
+                    <div class="col-md-5"><select name="pag[{{ $k }}][conta]" class="form-select form-select-sm"><option value="">— saiu da conta —</option>@foreach($contas as $ct)<option value="{{ $ct->id }}" @selected((string) ($l['conta'] ?? '') === (string) $ct->id)>{{ $ct->nome }}</option>@endforeach</select></div>
+                    <div class="col-md-3"><select name="pag[{{ $k }}][forma]" class="form-select form-select-sm">@foreach(['PIX', 'Dinheiro', 'Transferência'] as $f)<option @selected(($l['forma'] ?? '') === $f)>{{ $f }}</option>@endforeach</select></div>
+                    <div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">R$</span><input name="pag[{{ $k }}][valor]" inputmode="decimal" class="form-control vl" value="{{ $l['valor'] ?? '' }}" placeholder="0,00"></div></div>
+                    <div class="col-md-1"><button type="button" class="btn btn-sm btn-light w-100 tirar" title="Tirar">×</button></div>
+                </div>
+                @endforeach
+            </div>
+            <button type="button" class="btn btn-link btn-sm px-0" id="add-pag"><i class="bx bx-plus"></i> mais um pagamento</button>
+
+            <div class="small fw-semibold mt-2">Descontos <span class="text-muted fw-normal">— o motoboy levou um perfume? Lança aqui o valor, sem precisar de venda</span></div>
+            <div id="linhas-desc">
+                @foreach(old('desc', []) as $k => $l)
+                <div class="row g-2 mb-1 linha-desc">
+                    <div class="col-md-5"><input name="desc[{{ $k }}][descricao]" class="form-control form-control-sm desc-nome" list="lista-produtos" value="{{ $l['descricao'] ?? '' }}" placeholder="O que levou (ex.: Yara 100ml)"><input type="hidden" name="desc[{{ $k }}][produto_id]" class="desc-pid" value="{{ $l['produto_id'] ?? '' }}"></div>
+                    <div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">qtd</span><input name="desc[{{ $k }}][quantidade]" class="form-control desc-qtd" value="{{ $l['quantidade'] ?? 1 }}"></div></div>
+                    <div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">R$</span><input name="desc[{{ $k }}][valor]" inputmode="decimal" class="form-control vl desc-vl" value="{{ $l['valor'] ?? '' }}" placeholder="0,00"></div></div>
+                    <div class="col-md-1"><button type="button" class="btn btn-sm btn-light w-100 tirar" title="Tirar">×</button></div>
+                </div>
+                @endforeach
+            </div>
+            <button type="button" class="btn btn-link btn-sm px-0" id="add-desc"><i class="bx bx-plus"></i> desconto (perfume que o motoboy levou)</button>
+            <datalist id="lista-produtos">@foreach($produtos as $pr)<option value="{{ $pr->nome }}" data-id="{{ $pr->id }}" data-preco="{{ __moeda($pr->valor_venda) }}">@endforeach</datalist>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center border-top mt-2 pt-2 gap-2">
+                <div class="small" id="resumo-pag"></div>
+                <button class="btn btn-success"><i class="bx bx-check"></i> Registrar pagamento</button>
+            </div>
+            <div class="small text-muted mt-1">Pode pagar uma parte agora e o resto depois. Se passar do que falta, a diferença fica de <b>saldo do motoboy</b> e aparece para abater no próximo acerto.
+                Se escolher o perfume da lista, ele sai do estoque; se só escrever, é só o desconto em dinheiro. O desconto não entra como venda no faturamento.</div>
+        </form>
+    </div></div>
+    <script>
+    (function () {
+        const falta = {{ json_encode((float) $restante) }};
+        const contasOpts = {!! json_encode($contas->map(fn ($c) => ['id' => $c->id, 'nome' => $c->nome])->values()) !!};
+        const br = v => { v = String(v || '').trim(); if (!v) return 0; return parseFloat(v.replace(/\./g, '').replace(',', '.')) || 0; };
+        const fmt = v => 'R$ ' + v.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const form = document.getElementById('form-pagar');
+        let n = 100;
+        function resumo() {
+            let t = 0; form.querySelectorAll('.vl').forEach(i => t += br(i.value));
+            const el = document.getElementById('resumo-pag');
+            const d = Math.round((t - falta) * 100) / 100;
+            el.innerHTML = 'Total informado <b>' + fmt(t) + '</b> · falta ' + fmt(falta) + ' → ' +
+                (Math.abs(d) < 0.005 ? '<span class="text-success fw-semibold">quita o acerto</span>'
+                 : d > 0 ? '<span class="text-success fw-semibold">sobra ' + fmt(d) + ' de saldo para o motoboy</span>'
+                 : '<span class="text-warning fw-semibold">fica faltando ' + fmt(-d) + '</span>');
+        }
+        function ligar(row) {
+            row.querySelector('.tirar')?.addEventListener('click', () => { row.remove(); resumo(); });
+            row.querySelectorAll('.vl').forEach(i => i.addEventListener('input', resumo));
+            const nome = row.querySelector('.desc-nome');
+            if (nome) nome.addEventListener('change', () => {
+                const op = [...document.querySelectorAll('#lista-produtos option')].find(o => o.value === nome.value);
+                row.querySelector('.desc-pid').value = op ? op.dataset.id : '';
+                const vl = row.querySelector('.desc-vl');
+                if (op && !vl.value) { vl.value = op.dataset.preco; resumo(); }
+            });
+        }
+        document.querySelectorAll('.linha-pag, .linha-desc').forEach(ligar);
+        form.querySelectorAll('[name=usar_saldo]').forEach(i => i.addEventListener('input', resumo));
+        const novaLinha = (alvo, cls, html) => { const d = document.createElement('div'); d.className = 'row g-2 mb-1 ' + cls; d.innerHTML = html; document.getElementById(alvo).appendChild(d); ligar(d); };
+        const btnTirar = '<div class="col-md-1"><button type="button" class="btn btn-sm btn-light w-100 tirar" title="Tirar">×</button></div>';
+        document.getElementById('add-pag').addEventListener('click', () => {
+            const k = n++;
+            novaLinha('linhas-pag', 'linha-pag',
+                '<div class="col-md-5"><select name="pag[' + k + '][conta]" class="form-select form-select-sm"><option value="">— saiu da conta —</option>' +
+                contasOpts.map(c => '<option value="' + c.id + '">' + String(c.nome).replace(/</g, '&lt;') + '</option>').join('') + '</select></div>' +
+                '<div class="col-md-3"><select name="pag[' + k + '][forma]" class="form-select form-select-sm"><option>PIX</option><option selected>Dinheiro</option><option>Transferência</option></select></div>' +
+                '<div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">R$</span><input name="pag[' + k + '][valor]" inputmode="decimal" class="form-control vl" placeholder="0,00"></div></div>' + btnTirar);
+        });
+        document.getElementById('add-desc').addEventListener('click', () => {
+            const k = n++;
+            novaLinha('linhas-desc', 'linha-desc',
+                '<div class="col-md-5"><input name="desc[' + k + '][descricao]" class="form-control form-control-sm desc-nome" list="lista-produtos" placeholder="O que levou (ex.: Yara 100ml)"><input type="hidden" name="desc[' + k + '][produto_id]" class="desc-pid"></div>' +
+                '<div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">qtd</span><input name="desc[' + k + '][quantidade]" class="form-control desc-qtd" value="1"></div></div>' +
+                '<div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">R$</span><input name="desc[' + k + '][valor]" inputmode="decimal" class="form-control vl desc-vl" placeholder="0,00"></div></div>' + btnTirar);
+        });
+        form.addEventListener('submit', e => {
+            let t = 0; form.querySelectorAll('.vl').forEach(i => t += br(i.value));
+            if (t <= 0) { e.preventDefault(); alert('Informe pelo menos um valor.'); return; }
+            if (!confirm('Registrar ' + fmt(t) + ' no acerto de {{ addslashes(optional($a->motoboy)->nome) }}?')) e.preventDefault();
+        });
+        resumo();
+    })();
+    </script>
+    @endif
+
+    @if($aberto && $a->total() > 0 && !$partes)
     <div class="card"><div class="card-body">
         <h6>Pagar o acerto</h6>
         <form method="post" action="{{ route('entregadores.pagar', $a->id) }}" class="row g-2 align-items-end" onsubmit="return confirm('Confirmar o pagamento de {{ $m($a->total()) }} a {{ addslashes(optional($a->motoboy)->nome) }}?');">
