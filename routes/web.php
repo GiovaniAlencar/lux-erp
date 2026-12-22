@@ -632,6 +632,7 @@ Route::middleware([
         Route::get('/acertos/{id}', 'MotoboyCadastroController@acerto')->whereNumber('id')->name('acerto');
         Route::post('/acertos/{id}/extras', 'MotoboyCadastroController@extras')->whereNumber('id')->name('extras');
         Route::post('/acertos/{id}/pagar', 'MotoboyCadastroController@pagar')->whereNumber('id')->name('pagar');
+        Route::post('/acertos/{id}/finalizar', 'MotoboyCadastroController@finalizarSemPagamento')->whereNumber('id')->name('finalizar');
         Route::delete('/acertos/{id}/pagamentos/{pag}', 'MotoboyCadastroController@desfazerPagamento')->whereNumber('id')->whereNumber('pag')->name('pagamento.desfazer');
     });
 

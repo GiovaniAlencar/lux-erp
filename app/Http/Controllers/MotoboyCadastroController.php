@@ -224,6 +224,22 @@ class MotoboyCadastroController extends Controller
         return back()->with('flash_sucesso', $msg);
     }
 
+    /** Finaliza o acerto sem pagamento (com o motivo): quita as contas a pagar sem saída no extrato. */
+    public function finalizarSemPagamento(Request $request, $id)
+    {
+        $this->exigir();
+        $this->exigeAdm();
+        $request->validate(['data' => 'required|date', 'motivo' => 'required|string|min:3|max:255'],
+            ['motivo.required' => 'Escreva o motivo de finalizar sem pagamento.']);
+        $a = EntregadorAcerto::where('empresa_id', $request->empresa_id)->findOrFail((int) $id);
+        try {
+            $a = AcertoMotoboy::finalizarSemPagamento($a, (string) $request->data, (string) $request->motivo);
+        } catch (\Throwable $e) {
+            return back()->with('flash_erro', 'Não foi possível finalizar: ' . $e->getMessage());
+        }
+        return back()->with('flash_sucesso', 'Acerto finalizado sem pagamento. Os extras continuam na despesa e as rotas ficaram marcadas como acertadas.');
+    }
+
     public function desfazerPagamento(Request $request, $id, $pagamentoId)
     {
         $this->exigir();

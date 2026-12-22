@@ -445,6 +445,56 @@ class AcertoMotoboy
         ]);
     }
 
+    public const SEM_PAGAMENTO = 'sem pagamento';
+
+    /**
+     * Finaliza o acerto sem pagar o que falta (ex.: acertado por fora, motoboy levou mercadoria).
+     * As contas a pagar ficam quitadas sem saída no extrato: os extras continuam como despesa no fechamento
+     * e os fretes continuam como repasse. Fica registrado como uma linha "sem pagamento" com o motivo (dá para desfazer).
+     */
+    public static function finalizarSemPagamento(EntregadorAcerto $a, string $data, string $motivo): EntregadorAcerto
+    {
+        if (!self::pagamentosAtivo()) {
+            throw new \InvalidArgumentException('Rode o SQL 42 (pagamentos do acerto) para usar esta opção.');
+        }
+        $motivo = trim($motivo);
+        if (mb_strlen($motivo) < 3) {
+            throw new \InvalidArgumentException('Escreva o motivo de finalizar sem pagamento.');
+        }
+        return DB::transaction(function () use ($a, $data, $motivo) {
+            $a = self::recalcular(EntregadorAcerto::whereKey($a->id)->lockForUpdate()->firstOrFail());
+            if ($a->status === 'pago') {
+                throw new \InvalidArgumentException('Este acerto já está pago.');
+            }
+            $falta = 0.0;
+            $antes = [];
+            foreach (array_filter([$a->conta_fretes_id, $a->conta_extras_id]) as $tid) {
+                $t = ContaPagar::whereKey($tid)->lockForUpdate()->first();
+                if (!$t || (int) $t->status === 1) {
+                    continue;
+                }
+                $antes[$t->id] = ['valor_pago' => (float) $t->valor_pago, 'status' => (int) $t->status,
+                    'tipo_pagamento' => $t->tipo_pagamento, 'data_pagamento' => $t->data_pagamento ? \Carbon\Carbon::parse($t->data_pagamento)->format('Y-m-d') : null];
+                $falta += Financeiro::restante($t);
+                $t->valor_pago = $t->valor_integral;
+                $t->status = 1;
+                $t->data_pagamento = $data;
+                $t->tipo_pagamento = self::SEM_PAGAMENTO;
+                $t->save();
+            }
+            if (!$antes) {
+                throw new \InvalidArgumentException('Não há nada em aberto neste acerto.');
+            }
+            DB::table('entregador_acerto_pagamentos')->insert([
+                'empresa_id' => $a->empresa_id, 'acerto_id' => $a->id, 'tipo' => 'sem_pagamento', 'forma' => 'Sem pagamento',
+                'valor' => round($falta, 2), 'descricao' => mb_substr($motivo, 0, 255), 'data' => $data,
+                'movimentos' => json_encode(['titulos' => $antes]), 'usuario_id' => get_id_user() ?: null,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            return self::verificarPago($a->fresh());
+        });
+    }
+
     /** Desfaz uma linha de pagamento: estorna os lançamentos, o saldo e o estoque; o acerto volta a ficar em aberto. */
     public static function desfazerPagamento(EntregadorAcerto $a, int $pagamentoId): EntregadorAcerto
     {
@@ -452,6 +502,28 @@ class AcertoMotoboy
             $p = DB::table('entregador_acerto_pagamentos')->where('acerto_id', $a->id)->where('id', $pagamentoId)->lockForUpdate()->first();
             if (!$p) {
                 throw new \InvalidArgumentException('Pagamento não encontrado neste acerto.');
+            }
+            if ($p->tipo === 'sem_pagamento') {
+                // volta as contas a pagar como estavam antes de finalizar
+                $antes = (array) (json_decode((string) $p->movimentos, true)['titulos'] ?? []);
+                foreach ($antes as $tid => $x) {
+                    if ($t = ContaPagar::find((int) $tid)) {
+                        $t->valor_pago = (float) ($x['valor_pago'] ?? 0);
+                        $t->status = (int) ($x['status'] ?? 0);
+                        $t->tipo_pagamento = $x['tipo_pagamento'] ?? null;
+                        $t->data_pagamento = $x['data_pagamento'] ?? null;
+                        $t->save();
+                    }
+                }
+                DB::table('entregador_acerto_pagamentos')->where('id', $p->id)->delete();
+                $a = EntregadorAcerto::whereKey($a->id)->lockForUpdate()->first();
+                if ($a->status === 'pago') {
+                    $a->status = 'aberto';
+                    $a->pago_em = null;
+                    $a->save();
+                    RotaEntrega::where('acerto_id', $a->id)->update(['motoboy_pago' => 0, 'motoboy_pago_em' => null, 'motoboy_pago_usuario_id' => null]);
+                }
+                return self::verificarPago($a);
             }
             // saldo gerado por este pagamento já foi usado em outro acerto? não dá para desfazer sem desfazer aquele antes
             $gerado = (float) DB::table('entregador_saldo_movimentos')->where('pagamento_id', $p->id)->where('tipo', 'credito')->sum('valor');

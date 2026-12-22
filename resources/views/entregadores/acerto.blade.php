@@ -89,7 +89,7 @@
             @foreach($pagamentos as $p)
                 <tr>
                     <td class="small">{{ \Carbon\Carbon::parse($p->data)->format('d/m/Y') }}</td>
-                    <td class="small">@if($p->tipo === 'desconto')<span class="badge bg-info text-dark">Desconto</span>@elseif($p->tipo === 'saldo')<span class="badge bg-secondary">Saldo do motoboy</span>@else{{ $p->forma ?: 'Pagamento' }} · {{ $p->conta_nome }}@endif</td>
+                    <td class="small">@if($p->tipo === 'desconto')<span class="badge bg-info text-dark">Desconto</span>@elseif($p->tipo === 'saldo')<span class="badge bg-secondary">Saldo do motoboy</span>@elseif($p->tipo === 'sem_pagamento')<span class="badge bg-warning text-dark">Finalizado sem pagamento</span>@else{{ $p->forma ?: 'Pagamento' }} · {{ $p->conta_nome }}@endif</td>
                     <td class="small">{{ $p->descricao }}@if($p->produto_nome)<div class="text-muted">{{ rtrim(rtrim(number_format((float) $p->quantidade, 2, ',', ''), '0'), ',') }}× {{ $p->produto_nome }} (saiu do estoque)</div>@endif
                         @if((float) $p->excedente > 0)<div class="text-success">R$ {{ __moeda($p->excedente) }} virou saldo do motoboy</div>@endif</td>
                     <td class="text-end fw-semibold">{{ $m($p->valor) }}</td>
@@ -131,28 +131,38 @@
             </div>
             <button type="button" class="btn btn-link btn-sm px-0" id="add-pag"><i class="bx bx-plus"></i> mais um pagamento</button>
 
-            <div class="small fw-semibold mt-2">Descontos <span class="text-muted fw-normal">— o motoboy levou um perfume? Lança aqui o valor, sem precisar de venda</span></div>
-            <div id="linhas-desc">
-                @foreach(old('desc', []) as $k => $l)
-                <div class="row g-2 mb-1 linha-desc">
-                    <div class="col-md-5"><input name="desc[{{ $k }}][descricao]" class="form-control form-control-sm desc-nome" list="lista-produtos" value="{{ $l['descricao'] ?? '' }}" placeholder="O que levou (ex.: Yara 100ml)"><input type="hidden" name="desc[{{ $k }}][produto_id]" class="desc-pid" value="{{ $l['produto_id'] ?? '' }}"></div>
-                    <div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">qtd</span><input name="desc[{{ $k }}][quantidade]" class="form-control desc-qtd" value="{{ $l['quantidade'] ?? 1 }}"></div></div>
-                    <div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">R$</span><input name="desc[{{ $k }}][valor]" inputmode="decimal" class="form-control vl desc-vl" value="{{ $l['valor'] ?? '' }}" placeholder="0,00"></div></div>
-                    <div class="col-md-1"><button type="button" class="btn btn-sm btn-light w-100 tirar" title="Tirar">×</button></div>
-                </div>
-                @endforeach
-            </div>
-            <button type="button" class="btn btn-link btn-sm px-0" id="add-desc"><i class="bx bx-plus"></i> desconto (perfume que o motoboy levou)</button>
-            <datalist id="lista-produtos">@foreach($produtos as $pr)<option value="{{ $pr->nome }}" data-id="{{ $pr->id }}" data-preco="{{ __moeda($pr->valor_venda) }}">@endforeach</datalist>
-
             <div class="d-flex flex-wrap justify-content-between align-items-center border-top mt-2 pt-2 gap-2">
                 <div class="small" id="resumo-pag"></div>
-                <button class="btn btn-success"><i class="bx bx-check"></i> Registrar pagamento</button>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modal-sem-pagamento"><i class="bx bx-flag"></i> Finalizar sem pagamento</button>
+                    <button class="btn btn-success"><i class="bx bx-check"></i> Registrar pagamento</button>
+                </div>
             </div>
             <div class="small text-muted mt-1">Pode pagar uma parte agora e o resto depois. Se passar do que falta, a diferença fica de <b>saldo do motoboy</b> e aparece para abater no próximo acerto.
-                Se escolher o perfume da lista, ele sai do estoque; se só escrever, é só o desconto em dinheiro. O desconto não entra como venda no faturamento.</div>
+</div>
         </form>
     </div></div>
+
+    <div class="modal fade" id="modal-sem-pagamento" tabindex="-1"><div class="modal-dialog"><form class="modal-content" method="post" action="{{ route('entregadores.finalizar', $a->id) }}">
+        @csrf
+        <div class="modal-header"><h5 class="modal-title">Finalizar acerto sem pagamento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <p class="small">Fecha o acerto de <b>{{ optional($a->motoboy)->nome }}</b> sem lançar saída no extrato para os <b>{{ $m($restante) }}</b> que faltam.</p>
+            <ul class="small text-muted ps-3">
+                <li>Os <b>extras</b> continuam como despesa no fechamento do mês.</li>
+                <li>Os <b>fretes</b> continuam como repasse (não é despesa).</li>
+                <li>As rotas ficam marcadas como acertadas com o motoboy.</li>
+                <li>Dá para desfazer depois em "Pagamentos registrados".</li>
+            </ul>
+            <label class="form-label">Motivo <span class="text-danger">*</span></label>
+            <input name="motivo" class="form-control" list="motivos-sem-pagamento" required minlength="3" maxlength="255" placeholder="Ex.: motoboy levou perfume, acertado por fora…">
+            <datalist id="motivos-sem-pagamento"><option value="Motoboy levou mercadoria"><option value="Acertado por fora"><option value="Pago em dinheiro do caixa (não lançado)"><option value="Compensado com valor que o motoboy devia"></datalist>
+            <div class="form-text">Fica registrado no acerto, para você lembrar depois por que fechou assim.</div>
+            <label class="form-label mt-2">Data</label>
+            <input type="date" name="data" class="form-control" value="{{ date('Y-m-d') }}" required>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Voltar</button><button class="btn btn-warning">Finalizar sem pagamento</button></div>
+    </form></div></div>
     <script>
     (function () {
         const falta = {{ json_encode((float) $restante) }};
@@ -192,13 +202,6 @@
                 contasOpts.map(c => '<option value="' + c.id + '">' + String(c.nome).replace(/</g, '&lt;') + '</option>').join('') + '</select></div>' +
                 '<div class="col-md-3"><select name="pag[' + k + '][forma]" class="form-select form-select-sm"><option>PIX</option><option selected>Dinheiro</option><option>Transferência</option></select></div>' +
                 '<div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">R$</span><input name="pag[' + k + '][valor]" inputmode="decimal" class="form-control vl" placeholder="0,00"></div></div>' + btnTirar);
-        });
-        document.getElementById('add-desc').addEventListener('click', () => {
-            const k = n++;
-            novaLinha('linhas-desc', 'linha-desc',
-                '<div class="col-md-5"><input name="desc[' + k + '][descricao]" class="form-control form-control-sm desc-nome" list="lista-produtos" placeholder="O que levou (ex.: Yara 100ml)"><input type="hidden" name="desc[' + k + '][produto_id]" class="desc-pid"></div>' +
-                '<div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">qtd</span><input name="desc[' + k + '][quantidade]" class="form-control desc-qtd" value="1"></div></div>' +
-                '<div class="col-md-3"><div class="input-group input-group-sm"><span class="input-group-text">R$</span><input name="desc[' + k + '][valor]" inputmode="decimal" class="form-control vl desc-vl" placeholder="0,00"></div></div>' + btnTirar);
         });
         form.addEventListener('submit', e => {
             let t = 0; form.querySelectorAll('.vl').forEach(i => t += br(i.value));
