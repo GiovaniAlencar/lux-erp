@@ -52,6 +52,7 @@ class Menu
 					$item('Listagem de estoque', 'estoque.index'),
 					$item('Acerto de estoque', 'estoque.apontamentoProducao'),
 					$item('Inventário', 'inventario.index'),
+					$item('Folha de inventário', 'inventario.folha'),
 					$item('Importação em massa', 'estoque.importacaoMassa.index'),
 				]
 			],

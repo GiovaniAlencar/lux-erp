@@ -986,6 +986,9 @@ Route::middleware([
         Route::get('/carne', 'CarneController@index')->name('vendas.carne');
     });
 
+    // Estoque › Folha de inventário para imprimir (só adm)
+    Route::get('/inventario-folha', 'FolhaInventarioController@folha')->name('inventario.folha');
+
     // Compras › Sugestão de compra (estoque × ritmo de venda; só adm)
     Route::get('/sugestao-compra', 'SugestaoCompraController@index')->name('compras.sugestao');
     Route::post('/sugestao-compra/pedido', 'SugestaoCompraController@gerarPedido')->name('compras.sugestao.pedido');
