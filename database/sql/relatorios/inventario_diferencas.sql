@@ -33,7 +33,7 @@ SELECT
   UNION ALL
   SELECT 9 AS ordem, 'A MAIS' AS tipo, 146 AS codigo, 'ODYSSEY MANDARIN SKY 100ML' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 10 AS ordem, 'A MAIS' AS tipo, 891 AS codigo, 'ODYSSEY MANDARIN SKY 200ML' AS descricao_contagem, 1 AS qtd
+  SELECT 10 AS ordem, 'A MAIS' AS tipo, 891 AS codigo, 'ODYSSEY MANDARIN SKY 200ML' AS descricao_contagem, 2 AS qtd
   UNION ALL
   SELECT 11 AS ordem, 'A MAIS' AS tipo, 753 AS codigo, 'CLEOPATRA' AS descricao_contagem, 1 AS qtd
   UNION ALL
@@ -49,7 +49,7 @@ SELECT
   UNION ALL
   SELECT 17 AS ordem, 'A MAIS' AS tipo, 3 AS codigo, 'ASAD' AS descricao_contagem, 2 AS qtd
   UNION ALL
-  SELECT 18 AS ordem, 'A MAIS' AS tipo, 3 AS codigo, 'FAKHAR PLATIN' AS descricao_contagem, 4 AS qtd
+  SELECT 18 AS ordem, 'A MAIS' AS tipo, 295 AS codigo, 'FAKHAR PLATIN' AS descricao_contagem, 4 AS qtd
   UNION ALL
   SELECT 19 AS ordem, 'A MAIS' AS tipo, 92 AS codigo, 'JASOOR' AS descricao_contagem, 1 AS qtd
   UNION ALL
@@ -119,7 +119,7 @@ SELECT
   UNION ALL
   SELECT 52 AS ordem, 'A MAIS' AS tipo, 525 AS codigo, 'LOTION AMBER ROMANCE' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 53 AS ordem, 'A MAIS' AS tipo, 523 AS codigo, 'LOTION MINIGHT BLOO' AS descricao_contagem, 1 AS qtd
+  SELECT 53 AS ordem, 'A MAIS' AS tipo, 529 AS codigo, 'LOTION MINIGHT BLOO' AS descricao_contagem, 1 AS qtd
   UNION ALL
   SELECT 54 AS ordem, 'A MAIS' AS tipo, 633 AS codigo, 'LOTION SHIMMER TEMPATION' AS descricao_contagem, 2 AS qtd
   UNION ALL
@@ -135,7 +135,7 @@ SELECT
   UNION ALL
   SELECT 60 AS ordem, 'FALTA' AS tipo, 786 AS codigo, 'ODYSSEY BAHAMAS' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 61 AS ordem, 'FALTA' AS tipo, 146 AS codigo, 'ODYSSEY MANDARIN SKY' AS descricao_contagem, 1 AS qtd
+  SELECT 61 AS ordem, 'FALTA' AS tipo, 864 AS codigo, 'ODYSSEY MANDARIN SKY' AS descricao_contagem, 1 AS qtd
   UNION ALL
   SELECT 62 AS ordem, 'FALTA' AS tipo, 900 AS codigo, 'ASDAAF REEM' AS descricao_contagem, 1 AS qtd
   UNION ALL
@@ -260,7 +260,7 @@ FROM (
   UNION ALL
   SELECT 9 AS ordem, 'A MAIS' AS tipo, 146 AS codigo, 'ODYSSEY MANDARIN SKY 100ML' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 10 AS ordem, 'A MAIS' AS tipo, 891 AS codigo, 'ODYSSEY MANDARIN SKY 200ML' AS descricao_contagem, 1 AS qtd
+  SELECT 10 AS ordem, 'A MAIS' AS tipo, 891 AS codigo, 'ODYSSEY MANDARIN SKY 200ML' AS descricao_contagem, 2 AS qtd
   UNION ALL
   SELECT 11 AS ordem, 'A MAIS' AS tipo, 753 AS codigo, 'CLEOPATRA' AS descricao_contagem, 1 AS qtd
   UNION ALL
@@ -276,7 +276,7 @@ FROM (
   UNION ALL
   SELECT 17 AS ordem, 'A MAIS' AS tipo, 3 AS codigo, 'ASAD' AS descricao_contagem, 2 AS qtd
   UNION ALL
-  SELECT 18 AS ordem, 'A MAIS' AS tipo, 3 AS codigo, 'FAKHAR PLATIN' AS descricao_contagem, 4 AS qtd
+  SELECT 18 AS ordem, 'A MAIS' AS tipo, 295 AS codigo, 'FAKHAR PLATIN' AS descricao_contagem, 4 AS qtd
   UNION ALL
   SELECT 19 AS ordem, 'A MAIS' AS tipo, 92 AS codigo, 'JASOOR' AS descricao_contagem, 1 AS qtd
   UNION ALL
@@ -346,7 +346,7 @@ FROM (
   UNION ALL
   SELECT 52 AS ordem, 'A MAIS' AS tipo, 525 AS codigo, 'LOTION AMBER ROMANCE' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 53 AS ordem, 'A MAIS' AS tipo, 523 AS codigo, 'LOTION MINIGHT BLOO' AS descricao_contagem, 1 AS qtd
+  SELECT 53 AS ordem, 'A MAIS' AS tipo, 529 AS codigo, 'LOTION MINIGHT BLOO' AS descricao_contagem, 1 AS qtd
   UNION ALL
   SELECT 54 AS ordem, 'A MAIS' AS tipo, 633 AS codigo, 'LOTION SHIMMER TEMPATION' AS descricao_contagem, 2 AS qtd
   UNION ALL
@@ -362,7 +362,7 @@ FROM (
   UNION ALL
   SELECT 60 AS ordem, 'FALTA' AS tipo, 786 AS codigo, 'ODYSSEY BAHAMAS' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 61 AS ordem, 'FALTA' AS tipo, 146 AS codigo, 'ODYSSEY MANDARIN SKY' AS descricao_contagem, 1 AS qtd
+  SELECT 61 AS ordem, 'FALTA' AS tipo, 864 AS codigo, 'ODYSSEY MANDARIN SKY' AS descricao_contagem, 1 AS qtd
   UNION ALL
   SELECT 62 AS ordem, 'FALTA' AS tipo, 900 AS codigo, 'ASDAAF REEM' AS descricao_contagem, 1 AS qtd
   UNION ALL
@@ -496,7 +496,7 @@ FROM (
   UNION ALL
   SELECT 9 AS ordem, 'A MAIS' AS tipo, 146 AS codigo, 'ODYSSEY MANDARIN SKY 100ML' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 10 AS ordem, 'A MAIS' AS tipo, 891 AS codigo, 'ODYSSEY MANDARIN SKY 200ML' AS descricao_contagem, 1 AS qtd
+  SELECT 10 AS ordem, 'A MAIS' AS tipo, 891 AS codigo, 'ODYSSEY MANDARIN SKY 200ML' AS descricao_contagem, 2 AS qtd
   UNION ALL
   SELECT 11 AS ordem, 'A MAIS' AS tipo, 753 AS codigo, 'CLEOPATRA' AS descricao_contagem, 1 AS qtd
   UNION ALL
@@ -512,7 +512,7 @@ FROM (
   UNION ALL
   SELECT 17 AS ordem, 'A MAIS' AS tipo, 3 AS codigo, 'ASAD' AS descricao_contagem, 2 AS qtd
   UNION ALL
-  SELECT 18 AS ordem, 'A MAIS' AS tipo, 3 AS codigo, 'FAKHAR PLATIN' AS descricao_contagem, 4 AS qtd
+  SELECT 18 AS ordem, 'A MAIS' AS tipo, 295 AS codigo, 'FAKHAR PLATIN' AS descricao_contagem, 4 AS qtd
   UNION ALL
   SELECT 19 AS ordem, 'A MAIS' AS tipo, 92 AS codigo, 'JASOOR' AS descricao_contagem, 1 AS qtd
   UNION ALL
@@ -582,7 +582,7 @@ FROM (
   UNION ALL
   SELECT 52 AS ordem, 'A MAIS' AS tipo, 525 AS codigo, 'LOTION AMBER ROMANCE' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 53 AS ordem, 'A MAIS' AS tipo, 523 AS codigo, 'LOTION MINIGHT BLOO' AS descricao_contagem, 1 AS qtd
+  SELECT 53 AS ordem, 'A MAIS' AS tipo, 529 AS codigo, 'LOTION MINIGHT BLOO' AS descricao_contagem, 1 AS qtd
   UNION ALL
   SELECT 54 AS ordem, 'A MAIS' AS tipo, 633 AS codigo, 'LOTION SHIMMER TEMPATION' AS descricao_contagem, 2 AS qtd
   UNION ALL
@@ -598,7 +598,7 @@ FROM (
   UNION ALL
   SELECT 60 AS ordem, 'FALTA' AS tipo, 786 AS codigo, 'ODYSSEY BAHAMAS' AS descricao_contagem, 1 AS qtd
   UNION ALL
-  SELECT 61 AS ordem, 'FALTA' AS tipo, 146 AS codigo, 'ODYSSEY MANDARIN SKY' AS descricao_contagem, 1 AS qtd
+  SELECT 61 AS ordem, 'FALTA' AS tipo, 864 AS codigo, 'ODYSSEY MANDARIN SKY' AS descricao_contagem, 1 AS qtd
   UNION ALL
   SELECT 62 AS ordem, 'FALTA' AS tipo, 900 AS codigo, 'ASDAAF REEM' AS descricao_contagem, 1 AS qtd
   UNION ALL
