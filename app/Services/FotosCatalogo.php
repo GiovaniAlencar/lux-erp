@@ -50,7 +50,7 @@ class FotosCatalogo
                 foreach ((array) ($r->json('products') ?? []) as $p) {
                     $pid = (int) ($p['id'] ?? 0);
                     if (isset($out[$pid])) {
-                        $out[$pid] = !empty($p['image']) ? 'com_foto' : 'sem_foto';
+                        $out[$pid] = !empty($p['image']) ? 'com_foto|' . $p['image'] : 'sem_foto';
                     }
                 }
             } catch (\Throwable $e) {
@@ -91,7 +91,7 @@ class FotosCatalogo
         }
         foreach (array_chunk($faltam, 60) as $lote) {
             try {
-                $r = Http::timeout(6)
+                $r = Http::timeout(15)
                     ->withHeaders(['X-API-Key' => $key])
                     ->get($url . '/api/products-catalog.php', ['ids' => implode(',', $lote), 'esgotados' => 1, 'limit' => 60]);
                 if (!$r->ok()) {

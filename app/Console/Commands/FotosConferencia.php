@@ -20,7 +20,12 @@ class FotosConferencia extends Command
             return 1;
         }
         $ids = $v->itens->pluck('produto_id')->map(fn ($i) => (int) $i)->unique()->values()->all();
+        $t0 = microtime(true);
         $diag = FotosCatalogo::diagnostico($ids);
+        $this->line('Catálogo respondeu em ' . number_format(microtime(true) - $t0, 1, ',', '') . ' s (a conferência espera até 15 s).');
+        $t1 = microtime(true);
+        $tela = FotosCatalogo::urls($ids); // o mesmo caminho da tela (usa o cache)
+        $this->line('Busca da tela: ' . count($tela) . ' de ' . count($ids) . ' com foto, em ' . number_format(microtime(true) - $t1, 1, ',', '') . ' s.');
         $txt = [
             'com_foto' => 'tem foto no site',
             'sem_foto' => 'está no site, mas SEM FOTO cadastrada no catálogo',
@@ -29,11 +34,19 @@ class FotosConferencia extends Command
         $linhas = [];
         foreach ($v->itens->unique('produto_id') as $it) {
             $pid = (int) $it->produto_id;
-            $d = $diag[$pid] ?? 'nao_veio';
-            $linhas[] = [$pid, mb_strimwidth((string) optional($it->produto)->nome, 0, 45, '…'),
-                $txt[$d] ?? $d, FotosCatalogo::fotoErp($it->produto) ? 'sim' : 'não'];
+            [$d, $img] = array_pad(explode('|', $diag[$pid] ?? 'nao_veio', 2), 2, null);
+            $status = '';
+            if ($img) {
+                try {
+                    $status = (string) \Illuminate\Support\Facades\Http::timeout(8)->head($img)->status();
+                } catch (\Throwable $e) {
+                    $status = 'falhou';
+                }
+            }
+            $linhas[] = [$pid, mb_strimwidth((string) optional($it->produto)->nome, 0, 40, '…'),
+                $txt[$d] ?? $d, isset($tela[$pid]) ? 'sim' : 'NÃO', $status, $img ? basename($img) : ''];
         }
-        $this->table(['Produto', 'Nome', 'Catálogo do site', 'Foto no ERP'], $linhas);
+        $this->table(['Produto', 'Nome', 'Catálogo do site', 'Na tela', 'Imagem HTTP', 'Arquivo'], $linhas);
         if ($this->option('limpar')) {
             FotosCatalogo::limparCache($ids);
             $this->info('Cache das fotos desses produtos limpo: a conferência busca de novo ao abrir.');
