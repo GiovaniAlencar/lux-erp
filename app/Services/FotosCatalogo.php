@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Fotos dos produtos (as mesmas do site), buscadas na API do catálogo pelo id do ERP.
- * Guarda em cache: foto achada por 12 h, produto sem foto por 1 h.
+ * Guarda em cache: foto achada por 12 h, produto sem foto por 10 min.
  * Configuração no .env: LUX_CATALOGO_API_URL e LUX_CATALOGO_API_KEY (a mesma chave do site).
  * Sem configuração, devolve vazio e a tela mostra um ícone no lugar da foto.
  */
@@ -110,7 +110,7 @@ class FotosCatalogo
                         Cache::put("lux_foto_produto_$id", $achou[$id], now()->addHours(12));
                         $out[$id] = $achou[$id];
                     } else {
-                        Cache::put("lux_foto_produto_$id", '', now()->addHour());
+                        Cache::put("lux_foto_produto_$id", '', now()->addMinutes(10)); // foto nova no site aparece logo
                     }
                 }
             } catch (\Throwable $e) {
