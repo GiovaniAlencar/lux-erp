@@ -54,7 +54,8 @@ class ConferenciaController extends Controller
                 'nome' => $it->produto ? (string) $it->produto->nome : 'Produto #' . $it->produto_id,
                 'categoria' => ($it->produto && $it->produto->categoria) ? (string) $it->produto->categoria->nome : '',
                 'qtd' => fmod($qtd, 1.0) == 0.0 ? (int) $qtd : $qtd,
-                'foto' => $fotos[(int) $it->produto_id] ?? null,
+                // foto do site; se o site não tiver, a foto cadastrada no ERP
+                'foto' => $fotos[(int) $it->produto_id] ?? FotosCatalogo::fotoErp($it->produto),
             ];
         })
             // mesma ordem da ficha: por categoria e nome
